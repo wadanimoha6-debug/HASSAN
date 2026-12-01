@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private trader profile, preferences, and security settings isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\.\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoDataUrl": { "type": "string", "maxLength": 120000 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "consistencyThresholdPct": { "type": "number" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "twoFactorSecret": { "type": "string", "maxLength": 64 },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "username", "email", "timezone", "consistencyThresholdPct", "twoFactorEnabled", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Admin-visible user telemetry, IP address, geolocation, and ban/kick moderation status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "maxLength": 40 },
+        "photoDataUrl": { "type": "string", "maxLength": 120000 },
+        "ipAddress": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 160 },
+        "deviceInfo": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["ACTIVE", "BANNED", "KICKED"] },
+        "kickMessage": { "type": "string", "maxLength": 300 },
+        "bannedBy": { "type": "string", "maxLength": 200 },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "username", "ipAddress", "location", "deviceInfo", "status", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "TradingAccount": {
+      "title": "TradingAccount",
+      "description": "Individual trading account (Prop Firm, Live, Personal, or Demo) with risk parameters and instrument specs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "brokerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "accountType": { "type": "string", "enum": ["Demo", "Live", "Prop Firm"] },
+        "isDemoWorkspace": { "type": "boolean" },
+        "startingBalance": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "KES"] },
+        "leverage": { "type": "string", "maxLength": 20 },
+        "accountNumber": { "type": "string", "maxLength": 60 },
+        "defaultRiskPct": { "type": "number" },
+        "maxDailyLossPct": { "type": "number" },
+        "maxOverallDrawdownPct": { "type": "number" },
+        "maxTradesPerDay": { "type": "number" },
+        "maxConsecutiveLosses": { "type": "number" },
+        "dailyProfitTargetPct": { "type": "number" },
+        "consistencyThresholdPct": { "type": "number" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "dstEnabled": { "type": "boolean" },
+        "instrumentSpecs": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "brokerName", "accountType", "isDemoWorkspace", "startingBalance", "currency", "leverage", "defaultRiskPct", "maxDailyLossPct", "maxOverallDrawdownPct", "timezone", "createdAt", "updatedAt"]
+    },
+    "Trade": {
+      "title": "Trade",
+      "description": "Flexible trading journal record supporting quick pips/P&L entry, optional price levels, custom journal tags/fields, ICT tags, psychology, and chart screenshots.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pair": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "direction": { "type": "string", "enum": ["BUY", "SELL"] },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "entryPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "takeProfit": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "lotSize": { "type": "number" },
+        "positionSize": { "type": "number" },
+        "entryDate": { "type": "string", "maxLength": 10 },
+        "entryTime": { "type": "string", "maxLength": 8 },
+        "exitDate": { "type": "string", "maxLength": 10 },
+        "exitTime": { "type": "string", "maxLength": 8 },
+        "session": { "type": "string", "maxLength": 40 },
+        "timeframe": { "type": "string", "maxLength": 16 },
+        "durationMinutes": { "type": "number" },
+        "riskPct": { "type": "number" },
+        "riskAmount": { "type": "number" },
+        "potentialProfit": { "type": "number" },
+        "actualProfit": { "type": "number" },
+        "actualLoss": { "type": "number" },
+        "commission": { "type": "number" },
+        "swap": { "type": "number" },
+        "netPnl": { "type": "number" },
+        "pipsGained": { "type": "number" },
+        "pipsLost": { "type": "number" },
+        "netPips": { "type": "number" },
+        "rMultiple": { "type": "number" },
+        "plannedRR": { "type": "number" },
+        "strategy": { "type": "string", "maxLength": 80 },
+        "setupType": { "type": "string", "maxLength": 80 },
+        "marketDirection": { "type": "string", "maxLength": 32 },
+        "marketStructure": { "type": "string", "maxLength": 64 },
+        "entryConfirmation": { "type": "string", "maxLength": 120 },
+        "emotionalCondition": { "type": "string", "maxLength": 64 },
+        "psychologyTags": { "type": "array" },
+        "tradingMistakes": { "type": "string", "maxLength": 600 },
+        "lessonsLearned": { "type": "string", "maxLength": 600 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "customTags": { "type": "array" },
+        "customFields": { "type": "object" },
+        "ictTags": { "type": "array" },
+        "mtfAnalysis": { "type": "array" },
+        "partialCloses": { "type": "array" },
+        "screenshotBefore": { "type": "string", "maxLength": 120000 },
+        "screenshotEntry": { "type": "string", "maxLength": 120000 },
+        "screenshotExit": { "type": "string", "maxLength": 120000 },
+        "screenshotPost": { "type": "string", "maxLength": 120000 },
+        "importHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "accountId", "pair", "direction", "status", "lotSize", "entryDate", "entryTime", "session", "timeframe", "netPnl", "netPips", "rMultiple", "createdAt", "updatedAt"]
+    },
+    "AccountTransaction": {
+      "title": "AccountTransaction",
+      "description": "Capital deposits, withdrawals, broker fees, and account adjustments separated from trading P&L.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["INITIAL_DEPOSIT", "DEPOSIT", "WITHDRAWAL", "BROKER_FEE", "COMMISSION", "SWAP", "ADJUSTMENT"] },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 10 },
+        "time": { "type": "string", "maxLength": 8 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "accountId", "type", "amount", "date", "time", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable per-user audit log of account and trade activities.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Direct support chat message between a trader and Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["USER", "ADMIN"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "readByAdmin": { "type": "boolean" },
+        "readByUser": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userEmail", "userName", "senderRole", "text", "readByAdmin", "readByUser", "createdAt"]
+    },
+    "BroadcastNotification": {
+      "title": "BroadcastNotification",
+      "description": "Admin-dispatched news or alert notifications delivered to all or specific traders.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 1200 },
+        "category": { "type": "string", "enum": ["NEWS", "ALERT", "SYSTEM"] },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "body", "category", "targetUserId", "createdByEmail", "createdAt"]
+    },
+    "AiCoachLog": {
+      "title": "AiCoachLog",
+      "description": "Somali AI discipline & motivation coaching session history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["audit", "chat"] },
+        "promptSummary": { "type": "string", "maxLength": 600 },
+        "reply": { "type": "string", "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "mode", "promptSummary", "reply", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and security preferences, accessible only by the owning user."
+    },
+    "/userDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "User telemetry, IP, geolocation, and moderation status accessible by owning user and Admin."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/TradingAccount" },
+      "description": "User's trading accounts (Prop Firm, Live, Personal, Demo)."
+    },
+    "/users/{userId}/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/Trade" },
+      "description": "User's recorded and imported trades linked to an owned trading account."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/AccountTransaction" },
+      "description": "Deposits, withdrawals, and non-trade account adjustments."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable activity audit log for the owning user."
+    },
+    "/users/{userId}/aiCoachLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AiCoachLog" },
+      "description": "Somali AI accountability & motivation coaching history."
+    },
+    "/supportMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Bidirectional support chat messages between users and Admin."
+    },
+    "/broadcastNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/BroadcastNotification" },
+      "description": "Admin broadcast news and push alerts."
+    }
+  }
+}
