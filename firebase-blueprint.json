@@ -15,6 +15,10 @@
         "twoFactorEnabled": { "type": "boolean" },
         "twoFactorSecret": { "type": "string", "maxLength": 64 },
         "onboardingCompleted": { "type": "boolean" },
+        "profileVisibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "bio": { "type": "string", "maxLength": 300 },
+        "tradingStyle": { "type": "string", "maxLength": 64 },
+        "favoritePairs": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -41,6 +45,196 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "fullName", "username", "ipAddress", "location", "deviceInfo", "status", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "TraderProfile": {
+      "title": "TraderProfile",
+      "description": "Trader profile card (photo, bio, style, pairs) readable publicly if PUBLIC, or only by accepted friends if PRIVATE.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "maxLength": 40 },
+        "usernameLower": { "type": "string", "maxLength": 40 },
+        "photoDataUrl": { "type": "string", "maxLength": 120000 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "tradingStyle": { "type": "string", "maxLength": 64 },
+        "favoritePairs": { "type": "string", "maxLength": 120 },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "username", "visibility", "createdAt", "updatedAt"]
+    },
+    "UsernameLookup": {
+      "title": "UsernameLookup",
+      "description": "Exact-match username lookup stub (uid, username, visibility only — zero PII, bio, or photo; list disabled).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 40 },
+        "usernameKey": { "type": "string", "maxLength": 40 },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "usernameKey", "visibility", "updatedAt"]
+    },
+    "TraderSharedInfo": {
+      "title": "TraderSharedInfo",
+      "description": "Friend-gated trader performance stats readable only by owner or friends with APPROVED Fasax permission.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "totalTrades": { "type": "number" },
+        "winRate": { "type": "number" },
+        "netPnl": { "type": "number" },
+        "netPips": { "type": "number" },
+        "profitFactor": { "type": "number" },
+        "bestPair": { "type": "string", "maxLength": 32 },
+        "accountTypes": { "type": "string", "maxLength": 120 },
+        "favoriteSession": { "type": "string", "maxLength": 64 },
+        "tradingBio": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "totalTrades", "winRate", "netPnl", "netPips", "profitFactor", "updatedAt"]
+    },
+    "InfoAccessPermission": {
+      "title": "InfoAccessPermission",
+      "description": "Explicit friend permission (Fasax) to view a trader's private trading statistics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "friendshipId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "viewerUid": { "type": "string", "maxLength": 128 },
+        "viewerName": { "type": "string", "maxLength": 120 },
+        "viewerUsername": { "type": "string", "maxLength": 40 },
+        "viewerPhoto": { "type": "string", "maxLength": 120000 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerUsername": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DENIED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "friendshipId", "ownerUid", "viewerUid", "viewerName", "viewerUsername", "status", "createdAt", "updatedAt"]
+    },
+    "PublicChatMessage": {
+      "title": "PublicChatMessage",
+      "description": "Public trader community chat message supporting text and voice notes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "maxLength": 40 },
+        "photoDataUrl": { "type": "string", "maxLength": 120000 },
+        "msgType": { "type": "string", "enum": ["TEXT", "VOICE"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "audioDataUrl": { "type": "string", "maxLength": 350000 },
+        "audioDurationSec": { "type": "number" },
+        "room": { "type": "string", "enum": ["GLOBAL"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "username", "msgType", "room", "createdAt"]
+    },
+    "PublicTypingStatus": {
+      "title": "PublicTypingStatus",
+      "description": "Live typing indicator for the public community lounge.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 40 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "room": { "type": "string", "enum": ["GLOBAL"] },
+        "isTyping": { "type": "boolean" },
+        "updatedAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "fullName", "room", "isTyping", "updatedAtMs", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Bidirectional friend connection, request status, and shared daily chat streak.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "users": { "type": "array" },
+        "requesterId": { "type": "string", "maxLength": 128 },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "requesterUsername": { "type": "string", "maxLength": 40 },
+        "requesterPhoto": { "type": "string", "maxLength": 120000 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "recipientUsername": { "type": "string", "maxLength": 40 },
+        "recipientPhoto": { "type": "string", "maxLength": 120000 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "streakCount": { "type": "number" },
+        "lastStreakDate": { "type": "string", "maxLength": 16 },
+        "activeTodayUsers": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "users", "requesterId", "recipientId", "requesterName", "requesterUsername", "recipientName", "recipientUsername", "status", "streakCount", "lastStreakDate", "activeTodayUsers", "createdAt", "updatedAt"]
+    },
+    "FriendChatMessage": {
+      "title": "FriendChatMessage",
+      "description": "Private 1-on-1 message between accepted friends with voice note and read receipt support.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "pairId": { "type": "string", "maxLength": 128 },
+        "participantIds": { "type": "array" },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "msgType": { "type": "string", "enum": ["TEXT", "VOICE"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "audioDataUrl": { "type": "string", "maxLength": 350000 },
+        "audioDurationSec": { "type": "number" },
+        "readByRecipient": { "type": "boolean" },
+        "seenAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "pairId", "participantIds", "senderId", "recipientId", "senderName", "msgType", "readByRecipient", "createdAt"]
+    },
+    "FriendMemberState": {
+      "title": "FriendMemberState",
+      "description": "Per-member typing and last-seen state for a private friend chat.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "pairId": { "type": "string", "maxLength": 128 },
+        "participantIds": { "type": "array" },
+        "isTyping": { "type": "boolean" },
+        "typingUpdatedAtMs": { "type": "number" },
+        "lastSeenAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "pairId", "participantIds", "isTyping", "typingUpdatedAtMs", "updatedAt"]
+    },
+    "TraderStory": {
+      "title": "TraderStory",
+      "description": "24-hour expiring trader story supporting text cards, chart screenshots, or voice clips.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "maxLength": 40 },
+        "userPhoto": { "type": "string", "maxLength": 120000 },
+        "mediaType": { "type": "string", "enum": ["TEXT", "IMAGE", "VOICE"] },
+        "caption": { "type": "string", "maxLength": 400 },
+        "bgStyle": { "type": "string", "maxLength": 64 },
+        "imageDataUrl": { "type": "string", "maxLength": 150000 },
+        "audioDataUrl": { "type": "string", "maxLength": 350000 },
+        "audioDurationSec": { "type": "number" },
+        "pairTag": { "type": "string", "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "viewerIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "username", "mediaType", "visibility", "createdAtMs", "expiresAtMs", "viewerIds", "createdAt"]
     },
     "TradingAccount": {
       "title": "TradingAccount",
@@ -80,7 +274,7 @@
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "accountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "pair": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "pair": { "type": "string", "minLength": 1, "maxLength": 32 },
         "direction": { "type": "string", "enum": ["BUY", "SELL"] },
         "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
         "entryPrice": { "type": "number" },
@@ -89,12 +283,12 @@
         "exitPrice": { "type": "number" },
         "lotSize": { "type": "number" },
         "positionSize": { "type": "number" },
-        "entryDate": { "type": "string", "maxLength": 10 },
-        "entryTime": { "type": "string", "maxLength": 8 },
-        "exitDate": { "type": "string", "maxLength": 10 },
-        "exitTime": { "type": "string", "maxLength": 8 },
-        "session": { "type": "string", "maxLength": 40 },
-        "timeframe": { "type": "string", "maxLength": 16 },
+        "entryDate": { "type": "string", "maxLength": 16 },
+        "entryTime": { "type": "string", "maxLength": 16 },
+        "exitDate": { "type": "string", "maxLength": 16 },
+        "exitTime": { "type": "string", "maxLength": 16 },
+        "session": { "type": "string", "maxLength": 64 },
+        "timeframe": { "type": "string", "maxLength": 24 },
         "durationMinutes": { "type": "number" },
         "riskPct": { "type": "number" },
         "riskAmount": { "type": "number" },
@@ -144,8 +338,8 @@
         "accountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "type": { "type": "string", "enum": ["INITIAL_DEPOSIT", "DEPOSIT", "WITHDRAWAL", "BROKER_FEE", "COMMISSION", "SWAP", "ADJUSTMENT"] },
         "amount": { "type": "number" },
-        "date": { "type": "string", "maxLength": 10 },
-        "time": { "type": "string", "maxLength": 8 },
+        "date": { "type": "string", "maxLength": 16 },
+        "time": { "type": "string", "maxLength": 16 },
         "notes": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -198,20 +392,6 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "body", "category", "targetUserId", "createdByEmail", "createdAt"]
-    },
-    "AiCoachLog": {
-      "title": "AiCoachLog",
-      "description": "Somali AI discipline & motivation coaching session history.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "maxLength": 128 },
-        "userId": { "type": "string", "maxLength": 128 },
-        "mode": { "type": "string", "enum": ["audit", "chat"] },
-        "promptSummary": { "type": "string", "maxLength": 600 },
-        "reply": { "type": "string", "maxLength": 6000 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "userId", "mode", "promptSummary", "reply", "createdAt"]
     }
   },
   "firestore": {
@@ -222,6 +402,46 @@
     "/userDirectory/{userId}": {
       "schema": { "$ref": "#/entities/UserDirectoryEntry" },
       "description": "User telemetry, IP, geolocation, and moderation status accessible by owning user and Admin."
+    },
+    "/usernames/{usernameKey}": {
+      "schema": { "$ref": "#/entities/UsernameLookup" },
+      "description": "Exact-match username directory stub (get only; no list enumeration; no bio/photo/PII)."
+    },
+    "/traderProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/TraderProfile" },
+      "description": "Trader profile card visible publicly when PUBLIC, or restricted to accepted friends when PRIVATE."
+    },
+    "/traderInfo/{userId}": {
+      "schema": { "$ref": "#/entities/TraderSharedInfo" },
+      "description": "Friend-gated performance statistics unlocked via approved InfoAccessPermission."
+    },
+    "/infoPermissions/{permId}": {
+      "schema": { "$ref": "#/entities/InfoAccessPermission" },
+      "description": "Friend permission requests and approvals to view trading stats."
+    },
+    "/publicMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/PublicChatMessage" },
+      "description": "Public community chat messages (text and voice)."
+    },
+    "/publicTyping/{userId}": {
+      "schema": { "$ref": "#/entities/PublicTypingStatus" },
+      "description": "Typing indicators for public community chat."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend requests, accepted friendships, and shared daily streaks."
+    },
+    "/friendships/{pairId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/FriendChatMessage" },
+      "description": "Private 1-on-1 friend chat messages with voice and read receipts."
+    },
+    "/friendships/{pairId}/memberState/{memberId}": {
+      "schema": { "$ref": "#/entities/FriendMemberState" },
+      "description": "Private friend chat typing and last-seen indicators."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/TraderStory" },
+      "description": "24-hour expiring trader stories (text, image, voice)."
     },
     "/users/{userId}/accounts/{accountId}": {
       "schema": { "$ref": "#/entities/TradingAccount" },
@@ -238,10 +458,6 @@
     "/users/{userId}/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable activity audit log for the owning user."
-    },
-    "/users/{userId}/aiCoachLogs/{logId}": {
-      "schema": { "$ref": "#/entities/AiCoachLog" },
-      "description": "Somali AI accountability & motivation coaching history."
     },
     "/supportMessages/{messageId}": {
       "schema": { "$ref": "#/entities/SupportMessage" },

@@ -23,11 +23,11 @@ import {
   Settings,
   Shield,
   ShieldAlert,
-  Sparkles,
   Sun,
   Target,
   TrendingDown,
   TrendingUp,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -59,6 +59,7 @@ interface SidebarLayoutProps {
   onToggleTheme: () => void;
   isAdmin: boolean;
   unreadAlertsCount: number;
+  communityBadgeCount?: number;
   children: React.ReactNode;
 }
 
@@ -78,10 +79,10 @@ const NAV_ICONS: Record<NavPageId, React.ComponentType<{ className?: string }>> 
   sessions: Clock,
   strategies: Scale,
   psychology: Brain,
-  'ai-coach': Sparkles,
   risk: ShieldAlert,
   deposits: Wallet,
   reports: FileText,
+  community: Users,
   support: MessageSquare,
   admin: Shield,
   settings: Settings,
@@ -105,6 +106,7 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
   onToggleTheme,
   isAdmin,
   unreadAlertsCount,
+  communityBadgeCount = 0,
   children,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -112,7 +114,7 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
 
   const visibleNavItems = SIDEBAR_NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
   const activeNav = visibleNavItems.find((item) => item.id === activePage);
-  const groups = ['Core', 'Performance', 'Execution', 'Discipline', 'Capital', 'System'];
+  const groups = ['Core', 'Performance', 'Execution', 'Discipline', 'Capital', 'Social', 'System'];
 
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full bg-white dark:bg-[#0C0F14] border-r border-slate-200 dark:border-white/[0.08]">
@@ -236,6 +238,11 @@ export const SidebarLayout: React.FC<SidebarLayoutProps> = ({
                     {item.id === 'support' && unreadAlertsCount > 0 && (
                       <span className="text-[10px] font-mono font-bold text-red-500 shrink-0">
                         {unreadAlertsCount}
+                      </span>
+                    )}
+                    {item.id === 'community' && communityBadgeCount > 0 && (
+                      <span className="text-[10px] font-mono font-bold text-sky-500 shrink-0">
+                        {communityBadgeCount}
                       </span>
                     )}
                   </button>

@@ -29,8 +29,20 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() &&
-        request.auth.token.email.lower() == 'wadanmoha6@gmail.com' &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() in ['wadanmoha6@gmail.com', 'wadanimoha6@gmail.com'] &&
         request.auth.token.email_verified == true;
+    }
+
+    function friendPairIdFor(uidA, uidB) {
+      return uidA < uidB ? (uidA + '__' + uidB) : (uidB + '__' + uidA);
+    }
+
+    function isAcceptedFriendOf(targetUid) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/friendships/$(friendPairIdFor(request.auth.uid, targetUid))) &&
+        get(/databases/$(database)/documents/friendships/$(friendPairIdFor(request.auth.uid, targetUid))).data.status == 'ACCEPTED';
     }
 
     function isValidOptionalString(data, key, maxLen) {
@@ -63,7 +75,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'fullName', 'username', 'email', 'photoDataUrl', 'timezone',
           'consistencyThresholdPct', 'twoFactorEnabled', 'twoFactorSecret',
-          'onboardingCompleted', 'createdAt', 'updatedAt'
+          'onboardingCompleted', 'profileVisibility', 'bio', 'tradingStyle', 'favoritePairs',
+          'createdAt', 'updatedAt'
         ]) &&
         data.uid is string && data.uid == userId &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
@@ -75,6 +88,10 @@ service cloud.firestore {
         data.twoFactorEnabled is bool &&
         isValidOptionalString(data, 'twoFactorSecret', 64) &&
         data.onboardingCompleted is bool &&
+        (!('profileVisibility' in data) || data.profileVisibility in ['PUBLIC', 'PRIVATE']) &&
+        isValidOptionalString(data, 'bio', 300) &&
+        isValidOptionalString(data, 'tradingStyle', 64) &&
+        isValidOptionalString(data, 'favoritePairs', 120) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -104,6 +121,191 @@ service cloud.firestore {
         data.lastSeenAt is timestamp &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    // Trader Profile blueprint (Public if visibility == PUBLIC, Friend-gated if PRIVATE; NO PII)
+    function isValidTraderProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'username', 'visibility', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'username', 'usernameLower', 'photoDataUrl', 'bio', 'tradingStyle', 'favoritePairs', 'visibility', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 40 &&
+        isValidOptionalString(data, 'usernameLower', 40) &&
+        isValidOptionalString(data, 'photoDataUrl', 120000) &&
+        isValidOptionalString(data, 'bio', 300) &&
+        isValidOptionalString(data, 'tradingStyle', 64) &&
+        isValidOptionalString(data, 'favoritePairs', 120) &&
+        data.visibility in ['PUBLIC', 'PRIVATE'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Exact-Match Username Lookup stub blueprint (NO PII, NO bio, NO photo)
+    function isValidUsernameLookup(data, usernameKey) {
+      return data.keys().hasAll(['uid', 'username', 'usernameKey', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'usernameKey', 'visibility', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 40 &&
+        data.usernameKey is string && data.usernameKey == usernameKey && data.usernameKey.size() >= 1 && data.usernameKey.size() <= 40 &&
+        data.visibility in ['PUBLIC', 'PRIVATE'] &&
+        data.updatedAt is timestamp;
+    }
+
+    // Friend-gated Trader Info blueprint
+    function isValidTraderInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'totalTrades', 'winRate', 'netPnl', 'netPips', 'profitFactor', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'totalTrades', 'winRate', 'netPnl', 'netPips', 'profitFactor', 'bestPair', 'accountTypes', 'favoriteSession', 'tradingBio', 'updatedAt']) &&
+        data.uid is string && data.uid == userId &&
+        data.totalTrades is number &&
+        data.winRate is number &&
+        data.netPnl is number &&
+        data.netPips is number &&
+        data.profitFactor is number &&
+        isValidOptionalString(data, 'bestPair', 32) &&
+        isValidOptionalString(data, 'accountTypes', 120) &&
+        isValidOptionalString(data, 'favoriteSession', 64) &&
+        isValidOptionalString(data, 'tradingBio', 400) &&
+        data.updatedAt is timestamp;
+    }
+
+    // Info Access Permission (Fasax) blueprint
+    function isValidInfoPermission(data, permId) {
+      return data.keys().hasAll(['id', 'friendshipId', 'ownerUid', 'viewerUid', 'viewerName', 'viewerUsername', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'friendshipId', 'ownerUid', 'viewerUid', 'viewerName', 'viewerUsername', 'viewerPhoto', 'ownerName', 'ownerUsername', 'status', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == permId &&
+        isValidId(data.friendshipId) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.viewerUid) &&
+        data.id == (data.ownerUid + '__' + data.viewerUid) &&
+        data.viewerName is string && data.viewerName.size() <= 120 &&
+        data.viewerUsername is string && data.viewerUsername.size() <= 40 &&
+        isValidOptionalString(data, 'viewerPhoto', 120000) &&
+        isValidOptionalString(data, 'ownerName', 120) &&
+        isValidOptionalString(data, 'ownerUsername', 40) &&
+        data.status in ['PENDING', 'APPROVED', 'DENIED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Public Community Chat message blueprint
+    function isValidPublicMessage(data, messageId) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'username', 'msgType', 'room', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'userName', 'username', 'photoDataUrl', 'msgType', 'text', 'audioDataUrl', 'audioDurationSec', 'room', 'createdAt']) &&
+        data.id is string && data.id == messageId &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 40 &&
+        isValidOptionalString(data, 'photoDataUrl', 120000) &&
+        data.msgType in ['TEXT', 'VOICE'] &&
+        isValidOptionalString(data, 'text', 2000) &&
+        isValidOptionalString(data, 'audioDataUrl', 350000) &&
+        isValidOptionalNumber(data, 'audioDurationSec') &&
+        data.room == 'GLOBAL' &&
+        data.createdAt is timestamp;
+    }
+
+    // Public Typing Status blueprint
+    function isValidPublicTyping(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'fullName', 'room', 'isTyping', 'updatedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'fullName', 'room', 'isTyping', 'updatedAtMs', 'updatedAt']) &&
+        data.uid is string && data.uid == userId &&
+        data.username is string && data.username.size() <= 40 &&
+        data.fullName is string && data.fullName.size() <= 120 &&
+        data.room == 'GLOBAL' &&
+        data.isTyping is bool &&
+        data.updatedAtMs is number &&
+        data.updatedAt is timestamp;
+    }
+
+    // Friendship & Streak blueprint
+    function isValidFriendship(data, pairId) {
+      return data.keys().hasAll([
+          'id', 'users', 'requesterId', 'recipientId', 'requesterName', 'requesterUsername',
+          'recipientName', 'recipientUsername', 'status', 'streakCount', 'lastStreakDate',
+          'activeTodayUsers', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'users', 'requesterId', 'recipientId', 'requesterName', 'requesterUsername',
+          'requesterPhoto', 'recipientName', 'recipientUsername', 'recipientPhoto',
+          'status', 'streakCount', 'lastStreakDate', 'activeTodayUsers', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == pairId &&
+        data.users is list && data.users.size() == 2 && data.users[0] is string && data.users[1] is string &&
+        isValidId(data.requesterId) &&
+        isValidId(data.recipientId) &&
+        data.requesterName is string && data.requesterName.size() <= 120 &&
+        data.requesterUsername is string && data.requesterUsername.size() <= 40 &&
+        isValidOptionalString(data, 'requesterPhoto', 120000) &&
+        data.recipientName is string && data.recipientName.size() <= 120 &&
+        data.recipientUsername is string && data.recipientUsername.size() <= 40 &&
+        isValidOptionalString(data, 'recipientPhoto', 120000) &&
+        data.status in ['PENDING', 'ACCEPTED', 'DECLINED'] &&
+        data.streakCount is number && data.streakCount >= 0 &&
+        data.lastStreakDate is string && data.lastStreakDate.size() <= 16 &&
+        data.activeTodayUsers is list && data.activeTodayUsers.size() <= 2 &&
+        (data.activeTodayUsers.size() == 0 || data.activeTodayUsers[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Friend Private Chat message blueprint
+    function isValidFriendMessage(data, pairId, messageId) {
+      return data.keys().hasAll(['id', 'pairId', 'participantIds', 'senderId', 'recipientId', 'senderName', 'msgType', 'readByRecipient', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'pairId', 'participantIds', 'senderId', 'recipientId', 'senderName', 'msgType', 'text', 'audioDataUrl', 'audioDurationSec', 'readByRecipient', 'seenAtMs', 'createdAt']) &&
+        data.id is string && data.id == messageId &&
+        data.pairId is string && data.pairId == pairId &&
+        data.participantIds is list && data.participantIds.size() == 2 &&
+        data.participantIds[0] is string && data.participantIds[1] is string &&
+        data.senderId in data.participantIds &&
+        data.recipientId in data.participantIds &&
+        isValidId(data.senderId) &&
+        isValidId(data.recipientId) &&
+        data.senderName is string && data.senderName.size() <= 120 &&
+        data.msgType in ['TEXT', 'VOICE'] &&
+        isValidOptionalString(data, 'text', 2000) &&
+        isValidOptionalString(data, 'audioDataUrl', 350000) &&
+        isValidOptionalNumber(data, 'audioDurationSec') &&
+        data.readByRecipient is bool &&
+        isValidOptionalNumber(data, 'seenAtMs') &&
+        data.createdAt is timestamp;
+    }
+
+    // Friend Chat Member State (typing + last seen)
+    function isValidFriendMemberState(data, pairId, memberId) {
+      return data.keys().hasAll(['uid', 'pairId', 'participantIds', 'isTyping', 'typingUpdatedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'pairId', 'participantIds', 'isTyping', 'typingUpdatedAtMs', 'lastSeenAtMs', 'updatedAt']) &&
+        data.uid is string && data.uid == memberId &&
+        data.pairId is string && data.pairId == pairId &&
+        data.participantIds is list && data.participantIds.size() == 2 &&
+        data.participantIds[0] is string && data.participantIds[1] is string &&
+        data.isTyping is bool &&
+        data.typingUpdatedAtMs is number &&
+        isValidOptionalNumber(data, 'lastSeenAtMs') &&
+        data.updatedAt is timestamp;
+    }
+
+    // Trader 24h Story blueprint
+    function isValidStory(data, storyId) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'username', 'mediaType', 'visibility', 'createdAtMs', 'expiresAtMs', 'viewerIds', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'userName', 'username', 'userPhoto', 'mediaType', 'caption', 'bgStyle', 'imageDataUrl', 'audioDataUrl', 'audioDurationSec', 'pairTag', 'visibility', 'createdAtMs', 'expiresAtMs', 'viewerIds', 'createdAt']) &&
+        data.id is string && data.id == storyId &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() <= 120 &&
+        data.username is string && data.username.size() <= 40 &&
+        isValidOptionalString(data, 'userPhoto', 120000) &&
+        data.mediaType in ['TEXT', 'IMAGE', 'VOICE'] &&
+        isValidOptionalString(data, 'caption', 400) &&
+        isValidOptionalString(data, 'bgStyle', 64) &&
+        isValidOptionalString(data, 'imageDataUrl', 150000) &&
+        isValidOptionalString(data, 'audioDataUrl', 350000) &&
+        isValidOptionalNumber(data, 'audioDurationSec') &&
+        isValidOptionalString(data, 'pairTag', 32) &&
+        data.visibility == 'PUBLIC' &&
+        data.createdAtMs is number &&
+        data.expiresAtMs is number &&
+        data.viewerIds is list && data.viewerIds.size() <= 500 &&
+        (data.viewerIds.size() == 0 || data.viewerIds[0] is string) &&
+        data.createdAt is timestamp;
     }
 
     // Trading account validation blueprint
@@ -168,7 +370,7 @@ service cloud.firestore {
         data.id is string && data.id == tradeId &&
         data.userId is string && data.userId == userId &&
         isValidId(data.accountId) &&
-        data.pair is string && data.pair.size() >= 2 && data.pair.size() <= 24 &&
+        data.pair is string && data.pair.size() >= 1 && data.pair.size() <= 32 &&
         data.direction in ['BUY', 'SELL'] &&
         data.status in ['OPEN', 'CLOSED'] &&
         isValidOptionalNumber(data, 'entryPrice') &&
@@ -177,12 +379,12 @@ service cloud.firestore {
         isValidOptionalNumber(data, 'exitPrice') &&
         data.lotSize is number && data.lotSize > 0 &&
         isValidOptionalNumber(data, 'positionSize') &&
-        data.entryDate is string && data.entryDate.size() <= 10 &&
-        data.entryTime is string && data.entryTime.size() <= 8 &&
-        isValidOptionalString(data, 'exitDate', 10) &&
-        isValidOptionalString(data, 'exitTime', 8) &&
-        data.session is string && data.session.size() <= 40 &&
-        data.timeframe is string && data.timeframe.size() <= 16 &&
+        data.entryDate is string && data.entryDate.size() <= 16 &&
+        data.entryTime is string && data.entryTime.size() <= 16 &&
+        isValidOptionalString(data, 'exitDate', 16) &&
+        isValidOptionalString(data, 'exitTime', 16) &&
+        data.session is string && data.session.size() <= 64 &&
+        data.timeframe is string && data.timeframe.size() <= 24 &&
         isValidOptionalNumber(data, 'durationMinutes') &&
         isValidOptionalNumber(data, 'riskPct') &&
         isValidOptionalNumber(data, 'riskAmount') &&
@@ -230,8 +432,8 @@ service cloud.firestore {
         isValidId(data.accountId) &&
         data.type in ['INITIAL_DEPOSIT', 'DEPOSIT', 'WITHDRAWAL', 'BROKER_FEE', 'COMMISSION', 'SWAP', 'ADJUSTMENT'] &&
         data.amount is number &&
-        data.date is string && data.date.size() <= 10 &&
-        data.time is string && data.time.size() <= 8 &&
+        data.date is string && data.date.size() <= 16 &&
+        data.time is string && data.time.size() <= 16 &&
         isValidOptionalString(data, 'notes', 400) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -274,19 +476,7 @@ service cloud.firestore {
         data.body is string && data.body.size() >= 1 && data.body.size() <= 1200 &&
         data.category in ['NEWS', 'ALERT', 'SYSTEM'] &&
         data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128 &&
-        data.createdByEmail is string && data.createdByEmail == 'wadanmoha6@gmail.com' &&
-        data.createdAt is timestamp;
-    }
-
-    // AI Coach Log validation blueprint
-    function isValidAiCoachLog(data, userId, logId) {
-      return data.keys().hasAll(['id', 'userId', 'mode', 'promptSummary', 'reply', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'userId', 'mode', 'promptSummary', 'reply', 'createdAt']) &&
-        data.id is string && data.id == logId &&
-        data.userId is string && data.userId == userId &&
-        data.mode in ['audit', 'chat'] &&
-        data.promptSummary is string && data.promptSummary.size() >= 1 && data.promptSummary.size() <= 600 &&
-        data.reply is string && data.reply.size() >= 1 && data.reply.size() <= 6000 &&
+        data.createdByEmail is string && data.createdByEmail.lower() in ['wadanmoha6@gmail.com', 'wadanimoha6@gmail.com'] &&
         data.createdAt is timestamp;
     }
 
@@ -305,7 +495,8 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'fullName', 'username', 'email', 'photoDataUrl', 'timezone',
           'consistencyThresholdPct', 'twoFactorEnabled', 'twoFactorSecret',
-          'onboardingCompleted', 'updatedAt'
+          'onboardingCompleted', 'profileVisibility', 'bio', 'tradingStyle',
+          'favoritePairs', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -342,6 +533,255 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Exact-Match Username Search Lookup (Single get by exact usernameKey only; list disabled)
+    match /usernames/{usernameKey} {
+      allow get: if isValidId(usernameKey) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(usernameKey) && isOwner(incoming().uid) &&
+        isValidUsernameLookup(incoming(), usernameKey) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(usernameKey) && isOwner(existing().uid) &&
+        isValidUsernameLookup(incoming(), usernameKey) &&
+        incoming().uid == existing().uid &&
+        incoming().usernameKey == existing().usernameKey &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(usernameKey) && isOwner(existing().uid);
+    }
+
+    // Trader Profiles (Public if visibility == PUBLIC; Private profiles hidden from non-friends)
+    match /traderProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        isOwner(userId) ||
+        existing().visibility == 'PUBLIC' ||
+        isAcceptedFriendOf(userId)
+      );
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidTraderProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidTraderProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'username', 'usernameLower', 'photoDataUrl', 'bio',
+          'tradingStyle', 'favoritePairs', 'visibility', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Friend-Gated Trader Info (Only owner or friend with APPROVED InfoAccessPermission can read)
+    match /traderInfo/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        isOwner(userId) ||
+        (
+          exists(/databases/$(database)/documents/infoPermissions/$(userId + '__' + request.auth.uid)) &&
+          get(/databases/$(database)/documents/infoPermissions/$(userId + '__' + request.auth.uid)).data.status == 'APPROVED'
+        )
+      );
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidTraderInfo(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidTraderInfo(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalTrades', 'winRate', 'netPnl', 'netPips', 'profitFactor',
+          'bestPair', 'accountTypes', 'favoriteSession', 'tradingBio', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Info Access Permissions (Fasax requests & approvals between accepted friends)
+    match /infoPermissions/{permId} {
+      allow get: if isValidId(permId) && isSignedIn() &&
+        (existing().ownerUid == request.auth.uid || existing().viewerUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (resource.data.ownerUid == request.auth.uid || resource.data.viewerUid == request.auth.uid);
+      allow create: if isValidId(permId) && isSignedIn() &&
+        isValidInfoPermission(incoming(), permId) &&
+        incoming().viewerUid == request.auth.uid &&
+        incoming().ownerUid != request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/friendships/$(incoming().friendshipId)) &&
+        get(/databases/$(database)/documents/friendships/$(incoming().friendshipId)).data.status == 'ACCEPTED' &&
+        incoming().ownerUid in get(/databases/$(database)/documents/friendships/$(incoming().friendshipId)).data.users &&
+        incoming().viewerUid in get(/databases/$(database)/documents/friendships/$(incoming().friendshipId)).data.users;
+      allow update: if isValidId(permId) && isSignedIn() &&
+        isValidInfoPermission(incoming(), permId) &&
+        incoming().id == existing().id &&
+        incoming().friendshipId == existing().friendshipId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().viewerUid == existing().viewerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().status in ['APPROVED', 'DENIED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerName', 'ownerUsername', 'updatedAt'])
+          ) ||
+          (
+            existing().viewerUid == request.auth.uid &&
+            existing().status == 'DENIED' &&
+            incoming().status == 'PENDING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'viewerName', 'viewerUsername', 'viewerPhoto', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(permId) && isSignedIn() &&
+        (existing().ownerUid == request.auth.uid || existing().viewerUid == request.auth.uid);
+    }
+
+    // Public Community Lounge Chat (Text + Voice Notes)
+    match /publicMessages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.room == 'GLOBAL';
+      allow create: if isValidId(messageId) && isSignedIn() &&
+        isValidPublicMessage(incoming(), messageId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // Public Lounge Live Typing Indicator
+    match /publicTyping/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.room == 'GLOBAL';
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidPublicTyping(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidPublicTyping(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().room == existing().room &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'fullName', 'isTyping', 'updatedAtMs', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Friendships, Requests & Daily Streaks
+    match /friendships/{pairId} {
+      allow get: if isValidId(pairId) && isSignedIn() && request.auth.uid in existing().users;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.users;
+      allow create: if isValidId(pairId) && isSignedIn() &&
+        isValidFriendship(incoming(), pairId) &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().recipientId != request.auth.uid &&
+        request.auth.uid in incoming().users &&
+        incoming().recipientId in incoming().users &&
+        incoming().status == 'PENDING' &&
+        incoming().streakCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(pairId) && isSignedIn() &&
+        request.auth.uid in existing().users &&
+        isValidFriendship(incoming(), pairId) &&
+        incoming().id == existing().id &&
+        incoming().users == existing().users &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().status == 'PENDING' &&
+            request.auth.uid == existing().recipientId &&
+            incoming().status in ['ACCEPTED', 'DECLINED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recipientName', 'recipientUsername', 'recipientPhoto', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'DECLINED' &&
+            request.auth.uid == existing().requesterId &&
+            incoming().status == 'PENDING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'requesterName', 'requesterUsername', 'requesterPhoto', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'ACCEPTED' &&
+            incoming().status == 'ACCEPTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['streakCount', 'lastStreakDate', 'activeTodayUsers', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(pairId) && isSignedIn() && request.auth.uid in existing().users;
+    }
+
+    // Private 1-on-1 Friend Chat Messages (Voice + Text + Seen Receipts)
+    match /friendships/{pairId}/messages/{messageId} {
+      allow get: if isValidId(pairId) && isValidId(messageId) && isSignedIn() &&
+        request.auth.uid in existing().participantIds;
+      allow list: if isValidId(pairId) && isSignedIn() &&
+        request.auth.uid in resource.data.participantIds;
+      allow create: if isValidId(pairId) && isValidId(messageId) && isSignedIn() &&
+        isValidFriendMessage(incoming(), pairId, messageId) &&
+        incoming().senderId == request.auth.uid &&
+        incoming().readByRecipient == false &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/friendships/$(pairId)) &&
+        get(/databases/$(database)/documents/friendships/$(pairId)).data.status == 'ACCEPTED' &&
+        request.auth.uid in get(/databases/$(database)/documents/friendships/$(pairId)).data.users &&
+        incoming().recipientId in get(/databases/$(database)/documents/friendships/$(pairId)).data.users &&
+        incoming().participantIds == get(/databases/$(database)/documents/friendships/$(pairId)).data.users;
+      allow update: if isValidId(pairId) && isValidId(messageId) && isSignedIn() &&
+        existing().recipientId == request.auth.uid &&
+        isValidFriendMessage(incoming(), pairId, messageId) &&
+        incoming().id == existing().id &&
+        incoming().pairId == existing().pairId &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().senderId == existing().senderId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().readByRecipient == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByRecipient', 'seenAtMs']);
+      allow delete: if isValidId(pairId) && isValidId(messageId) && isOwner(existing().senderId);
+    }
+
+    // Private Friend Chat Member State (Live Typing & Last Seen)
+    match /friendships/{pairId}/memberState/{memberId} {
+      allow get: if isValidId(pairId) && isValidId(memberId) && isSignedIn() &&
+        request.auth.uid in existing().participantIds;
+      allow list: if isValidId(pairId) && isSignedIn() &&
+        request.auth.uid in resource.data.participantIds;
+      allow create: if isValidId(pairId) && isValidId(memberId) && isOwner(memberId) &&
+        isValidFriendMemberState(incoming(), pairId, memberId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/friendships/$(pairId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/friendships/$(pairId)).data.users &&
+        incoming().participantIds == get(/databases/$(database)/documents/friendships/$(pairId)).data.users;
+      allow update: if isValidId(pairId) && isValidId(memberId) && isOwner(memberId) &&
+        isValidFriendMemberState(incoming(), pairId, memberId) &&
+        incoming().uid == existing().uid &&
+        incoming().pairId == existing().pairId &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isTyping', 'typingUpdatedAtMs', 'lastSeenAtMs', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 24-Hour Trader Stories
+    match /stories/{storyId} {
+      allow get: if isValidId(storyId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(storyId) && isSignedIn() &&
+        isValidStory(incoming(), storyId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().viewerIds.size() == 0 &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(storyId) && isSignedIn() &&
+        isValidStory(incoming(), storyId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewerIds']);
+      allow delete: if isValidId(storyId) && (isOwner(existing().userId) || isAdmin());
     }
 
     // Trading Accounts
@@ -429,17 +869,6 @@ service cloud.firestore {
         isValidAuditLog(incoming(), userId, logId) &&
         incoming().createdAt == request.time;
       allow update, delete: if false;
-    }
-
-    // Somali AI Coach Logs (Owner-only)
-    match /users/{userId}/aiCoachLogs/{logId} {
-      allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
-      allow create: if isValidId(userId) && isValidId(logId) && isOwner(userId) &&
-        isValidAiCoachLog(incoming(), userId, logId) &&
-        incoming().createdAt == request.time;
-      allow update: if false;
-      allow delete: if isValidId(userId) && isValidId(logId) && isOwner(userId);
     }
 
     // Support Chat Messages (Owner + Admin)

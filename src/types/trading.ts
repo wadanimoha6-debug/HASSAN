@@ -15,6 +15,12 @@ export type DateRangePreset = '7D' | '30D' | '90D' | '6M' | '1Y' | 'ALL' | 'CUST
 export type ThemeMode = 'dark' | 'light';
 
 export const ADMIN_EMAIL = 'wadanmoha6@gmail.com';
+export const ADMIN_EMAILS = ['wadanmoha6@gmail.com', 'wadanimoha6@gmail.com'] as const;
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
 
 export type NavPageId =
   | 'overview'
@@ -35,7 +41,7 @@ export type NavPageId =
   | 'risk'
   | 'deposits'
   | 'reports'
-  | 'ai-coach'
+  | 'community'
   | 'support'
   | 'admin'
   | 'settings';
@@ -58,6 +64,8 @@ export interface PartialClose {
   pips: number;
 }
 
+export type ProfileVisibility = 'PUBLIC' | 'PRIVATE';
+
 export interface UserProfile {
   uid: string;
   fullName: string;
@@ -69,6 +77,10 @@ export interface UserProfile {
   twoFactorEnabled: boolean;
   twoFactorSecret?: string;
   onboardingCompleted: boolean;
+  profileVisibility?: ProfileVisibility;
+  bio?: string;
+  tradingStyle?: string;
+  favoritePairs?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -114,12 +126,153 @@ export interface BroadcastNotification {
   createdAt?: unknown;
 }
 
-export interface AiCoachLog {
+export interface TraderProfile {
+  uid: string;
+  fullName: string;
+  username: string;
+  usernameLower?: string;
+  photoDataUrl?: string;
+  bio?: string;
+  tradingStyle?: string;
+  favoritePairs?: string;
+  visibility: ProfileVisibility;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UsernameLookup {
+  uid: string;
+  username: string;
+  usernameKey: string;
+  visibility: ProfileVisibility;
+  updatedAt?: unknown;
+}
+
+export interface UsernameSearchResult {
+  lookup: UsernameLookup;
+  profile: TraderProfile | null;
+  canViewProfile: boolean;
+}
+
+export interface TraderSharedInfo {
+  uid: string;
+  totalTrades: number;
+  winRate: number;
+  netPnl: number;
+  netPips: number;
+  profitFactor: number;
+  bestPair?: string;
+  accountTypes?: string;
+  favoriteSession?: string;
+  tradingBio?: string;
+  updatedAt?: unknown;
+}
+
+export type InfoPermissionStatus = 'PENDING' | 'APPROVED' | 'DENIED';
+
+export interface InfoAccessPermission {
+  id: string;
+  friendshipId: string;
+  ownerUid: string;
+  viewerUid: string;
+  viewerName: string;
+  viewerUsername: string;
+  viewerPhoto?: string;
+  ownerName?: string;
+  ownerUsername?: string;
+  status: InfoPermissionStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicChatMessage {
   id: string;
   userId: string;
-  mode: 'audit' | 'chat';
-  promptSummary: string;
-  reply: string;
+  userName: string;
+  username: string;
+  photoDataUrl?: string;
+  msgType: 'TEXT' | 'VOICE';
+  text?: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+  room: 'GLOBAL';
+  createdAt?: unknown;
+}
+
+export interface PublicTypingStatus {
+  uid: string;
+  username: string;
+  fullName: string;
+  room: 'GLOBAL';
+  isTyping: boolean;
+  updatedAtMs: number;
+  updatedAt?: unknown;
+}
+
+export type FriendshipStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED';
+
+export interface Friendship {
+  id: string;
+  users: [string, string];
+  requesterId: string;
+  recipientId: string;
+  requesterName: string;
+  requesterUsername: string;
+  requesterPhoto?: string;
+  recipientName: string;
+  recipientUsername: string;
+  recipientPhoto?: string;
+  status: FriendshipStatus;
+  streakCount: number;
+  lastStreakDate: string;
+  activeTodayUsers: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FriendChatMessage {
+  id: string;
+  pairId: string;
+  participantIds: [string, string];
+  senderId: string;
+  recipientId: string;
+  senderName: string;
+  msgType: 'TEXT' | 'VOICE';
+  text?: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+  readByRecipient: boolean;
+  seenAtMs?: number;
+  createdAt?: unknown;
+}
+
+export interface FriendMemberState {
+  uid: string;
+  pairId: string;
+  participantIds: [string, string];
+  isTyping: boolean;
+  typingUpdatedAtMs: number;
+  lastSeenAtMs?: number;
+  updatedAt?: unknown;
+}
+
+export interface TraderStory {
+  id: string;
+  userId: string;
+  userName: string;
+  username: string;
+  userPhoto?: string;
+  mediaType: 'TEXT' | 'IMAGE' | 'VOICE';
+  caption?: string;
+  bgStyle?: string;
+  imageDataUrl?: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+  pairTag?: string;
+  visibility: 'PUBLIC';
+  createdAtMs: number;
+  expiresAtMs: number;
+  viewerIds: string[];
   createdAt?: unknown;
 }
 
@@ -244,10 +397,10 @@ export const SIDEBAR_NAV_ITEMS: { id: NavPageId; label: string; group: string; a
   { id: 'sessions', label: 'Sessions', group: 'Execution' },
   { id: 'strategies', label: 'Strategy Analysis', group: 'Execution' },
   { id: 'psychology', label: 'Psychology', group: 'Discipline' },
-  { id: 'ai-coach', label: 'Somali Coach', group: 'Discipline' },
   { id: 'risk', label: 'Risk Management', group: 'Discipline' },
   { id: 'deposits', label: 'Deposits & Withdrawals', group: 'Capital' },
   { id: 'reports', label: 'Reports', group: 'Capital' },
+  { id: 'community', label: 'Community & Friends', group: 'Social' },
   { id: 'support', label: 'Support & Alerts', group: 'System' },
   { id: 'admin', label: 'Admin Panel', group: 'System', adminOnly: true },
   { id: 'settings', label: 'Settings', group: 'System' },

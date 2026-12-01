@@ -17,7 +17,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'RISK RAZOR – Trading Journal',
           short_name: 'RISK RAZOR',
-          description: 'Institutional Forex & Prop Firm Trading Journal with real-time curves, Somali AI Coach, and mobile alerts.',
+          description: 'Institutional Forex & Prop Firm Trading Journal with real-time P&L curves, risk analytics, and mobile alerts.',
           theme_color: '#090B0E',
           background_color: '#090B0E',
           display: 'standalone',
@@ -80,7 +80,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

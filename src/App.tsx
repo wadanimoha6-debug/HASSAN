@@ -3,15 +3,20 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { ShieldAlert } from 'lucide-react';
 import {
   AccountTransaction,
-  ADMIN_EMAIL,
-  AiCoachLog,
   AuditLog,
   BroadcastNotification,
   DateRangePreset,
+  Friendship,
+  InfoAccessPermission,
+  isAdminEmail,
   NavPageId,
+  PublicChatMessage,
+  PublicTypingStatus,
   SupportMessage,
   ThemeMode,
   Trade,
+  TraderProfile,
+  TraderStory,
   TradingAccount,
   UserDirectoryEntry,
   UserProfile,
@@ -21,15 +26,21 @@ import {
   createOrUpdateProfile,
   patchProfile,
   subscribeAccounts,
-  subscribeAiCoachLogs,
   subscribeAllDirectoryUsers,
   subscribeAuditLogs,
   subscribeBroadcastNotifications,
+  subscribeFriendships,
+  subscribeInfoPermissions,
   subscribeOwnDirectoryStatus,
   subscribeProfile,
+  subscribePublicMessages,
+  subscribePublicTyping,
+  subscribeStories,
   subscribeSupportMessages,
+  subscribeTraderProfiles,
   subscribeTrades,
   subscribeTransactions,
+  syncTraderProfileAndInfo,
   syncUserDirectoryPresence,
 } from './lib/firestoreService.ts';
 import { computeAccountAnalytics, filterTradesByDateRange } from './lib/analyticsEngine.ts';
@@ -50,9 +61,9 @@ import { StrategiesPsychologyView } from './components/StrategiesPsychologyView.
 import { RiskDepositsView } from './components/RiskDepositsView.tsx';
 import { ReportsImportView } from './components/ReportsImportView.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
-import { SomaliAiCoachView } from './components/SomaliAiCoachView.tsx';
 import { SupportChatView } from './components/SupportChatView.tsx';
 import { AdminPanelView } from './components/AdminPanelView.tsx';
+import { CommunityHubView } from './components/CommunityHubView.tsx';
 
 function getBrowserDeviceLabel(): string {
   if (typeof navigator === 'undefined') return 'Web Browser';
@@ -87,8 +98,19 @@ function MainApp() {
   const [directoryUsers, setDirectoryUsers] = useState<UserDirectoryEntry[]>([]);
   const [supportMessages, setSupportMessages] = useState<SupportMessage[]>([]);
   const [broadcastNotifications, setBroadcastNotifications] = useState<BroadcastNotification[]>([]);
-  const [aiCoachLogs, setAiCoachLogs] = useState<AiCoachLog[]>([]);
   const [lastViewedAlertCount, setLastViewedAlertCount] = useState<number>(0);
+
+  const [traderProfiles, setTraderProfiles] = useState<TraderProfile[]>([]);
+  const [publicMessages, setPublicMessages] = useState<PublicChatMessage[]>([]);
+  const [publicTyping, setPublicTyping] = useState<PublicTypingStatus[]>([]);
+  const [friendships, setFriendships] = useState<Friendship[]>([]);
+  const [infoPermissions, setInfoPermissions] = useState<InfoAccessPermission[]>([]);
+  const [stories, setStories] = useState<TraderStory[]>([]);
+  const [communityMetaOverride, setCommunityMetaOverride] = useState<{
+    bio?: string;
+    tradingStyle?: string;
+    favoritePairs?: string;
+  }>({});
 
   const [activeAccountId, setActiveAccountId] = useState<string>('');
   const [activePage, setActivePage] = useState<NavPageId>('overview');
@@ -113,7 +135,7 @@ function MainApp() {
   const msgInitRef = useRef(false);
 
   const isAdmin = Boolean(
-    user?.email && user.email.toLowerCase() === ADMIN_EMAIL && user.emailVerified
+    user?.email && isAdminEmail(user.email) && user.emailVerified
   );
 
   // Sync Tailwind dark class + localStorage + theme-color meta tag
@@ -148,7 +170,12 @@ function MainApp() {
         setDirectoryUsers([]);
         setSupportMessages([]);
         setBroadcastNotifications([]);
-        setAiCoachLogs([]);
+        setTraderProfiles([]);
+        setPublicMessages([]);
+        setPublicTyping([]);
+        setFriendships([]);
+        setInfoPermissions([]);
+        setStories([]);
         setTotpVerifiedSession(false);
         notifInitRef.current = false;
         msgInitRef.current = false;
@@ -163,112 +190,141 @@ function MainApp() {
 
   useEffect(() => {
     if (!user || !user.emailVerified) return;
+    let cancelled = false;
+    const unsubs: Array<() => void> = [];
 
-    const unsubProfile = subscribeProfile(user.uid, async (prof) => {
-      if (!prof) {
-        const rawDisplay = user.displayName || '';
-        const [fName, uName] = rawDisplay.includes('|')
-          ? rawDisplay.split('|')
-          : [
-              rawDisplay || user.email?.split('@')[0] || 'Trader',
-              (user.email?.split('@')[0] || 'trader').replace(/[^a-zA-Z0-9_.\-]/g, '_'),
-            ];
-        await createOrUpdateProfile(
-          user.uid,
-          {
-            fullName: fName,
-            username: uName,
-            email: user.email || '',
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York',
-            consistencyThresholdPct: 20,
-            twoFactorEnabled: false,
-            onboardingCompleted: false,
-          },
-          true
-        );
-      } else {
-        setProfile(prof);
-        setProfileLoaded(true);
-      }
-    });
-
-    const unsubAcc = subscribeAccounts(user.uid, (accs) => {
-      setAccounts(accs);
-      setAccountsLoaded(true);
-      setActiveAccountId((prev) => (prev && accs.some((a) => a.id === prev) ? prev : accs[0]?.id || ''));
-    });
-
-    const unsubTrades = subscribeTrades(user.uid, setTrades);
-    const unsubTx = subscribeTransactions(user.uid, setTransactions);
-    const unsubLogs = subscribeAuditLogs(user.uid, setAuditLogs);
-    const unsubAiLogs = subscribeAiCoachLogs(user.uid, setAiCoachLogs);
-
-    const unsubDirOwn = subscribeOwnDirectoryStatus(user.uid, (entry) => {
-      setDirectoryStatus(entry);
-      if (entry?.status === 'KICKED') {
-        setSuspensionNotice(
-          entry.kickMessage || 'Your active session was disconnected by the Administrator.'
-        );
-        signOut(auth);
-      }
-    });
-
-    const unsubMsgs = subscribeSupportMessages(user.uid, isAdmin, (msgs) => {
-      setSupportMessages(msgs);
-      if (!msgInitRef.current) {
-        msgs.forEach((m) => seenMsgIdsRef.current.add(m.id));
-        msgInitRef.current = true;
+    const startListeners = async () => {
+      try {
+        let tokenRes = await user.getIdTokenResult();
+        if (tokenRes.claims.email_verified !== true) {
+          await user.getIdToken(true);
+          tokenRes = await user.getIdTokenResult();
+        }
+        if (cancelled || tokenRes.claims.email_verified !== true) return;
+      } catch {
         return;
       }
-      msgs.forEach((m) => {
-        if (!seenMsgIdsRef.current.has(m.id)) {
-          seenMsgIdsRef.current.add(m.id);
-          const shouldAlert = isAdmin ? m.senderRole === 'USER' : m.senderRole === 'ADMIN';
-          if (shouldAlert) {
-            triggerDeviceNotification(
-              isAdmin ? `Support · ${m.userName}` : 'RISK RAZOR Admin Reply',
-              m.text,
-              `rr-msg-${m.id}`
-            );
-          }
-        }
-      });
-    });
 
-    const unsubNotifs = subscribeBroadcastNotifications(user.uid, isAdmin, (items) => {
-      setBroadcastNotifications(items);
-      if (!notifInitRef.current) {
-        items.forEach((n) => seenNotifIdsRef.current.add(n.id));
-        notifInitRef.current = true;
-        return;
+      if (cancelled) return;
+
+      unsubs.push(
+        subscribeProfile(user.uid, async (prof) => {
+          if (!prof) {
+            const rawDisplay = user.displayName || '';
+            const [fName, uName] = rawDisplay.includes('|')
+              ? rawDisplay.split('|')
+              : [
+                  rawDisplay || user.email?.split('@')[0] || 'Trader',
+                  (user.email?.split('@')[0] || 'trader').replace(/[^a-zA-Z0-9_.\-]/g, '_'),
+                ];
+            await createOrUpdateProfile(
+              user.uid,
+              {
+                fullName: fName,
+                username: uName,
+                email: user.email || '',
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York',
+                consistencyThresholdPct: 20,
+                twoFactorEnabled: false,
+                onboardingCompleted: false,
+              },
+              true
+            );
+          } else {
+            setProfile(prof);
+            setProfileLoaded(true);
+          }
+        })
+      );
+
+      unsubs.push(
+        subscribeAccounts(user.uid, (accs) => {
+          setAccounts(accs);
+          setAccountsLoaded(true);
+          setActiveAccountId((prev) => (prev && accs.some((a) => a.id === prev) ? prev : accs[0]?.id || ''));
+        })
+      );
+
+      unsubs.push(subscribeTrades(user.uid, setTrades));
+      unsubs.push(subscribeTransactions(user.uid, setTransactions));
+      unsubs.push(subscribeAuditLogs(user.uid, setAuditLogs));
+
+      unsubs.push(
+        subscribeOwnDirectoryStatus(user.uid, (entry) => {
+          setDirectoryStatus(entry);
+          if (entry?.status === 'KICKED') {
+            setSuspensionNotice(
+              entry.kickMessage || 'Your active session was disconnected by the Administrator.'
+            );
+            signOut(auth);
+          }
+        })
+      );
+
+      unsubs.push(
+        subscribeSupportMessages(user.uid, isAdmin, (msgs) => {
+          setSupportMessages(msgs);
+          if (!msgInitRef.current) {
+            msgs.forEach((m) => seenMsgIdsRef.current.add(m.id));
+            msgInitRef.current = true;
+            return;
+          }
+          msgs.forEach((m) => {
+            if (!seenMsgIdsRef.current.has(m.id)) {
+              seenMsgIdsRef.current.add(m.id);
+              const shouldAlert = isAdmin ? m.senderRole === 'USER' : m.senderRole === 'ADMIN';
+              if (shouldAlert) {
+                triggerDeviceNotification(
+                  isAdmin ? `Support · ${m.userName}` : 'RISK RAZOR Admin Reply',
+                  m.text,
+                  `rr-msg-${m.id}`
+                );
+              }
+            }
+          });
+        })
+      );
+
+      unsubs.push(
+        subscribeBroadcastNotifications(user.uid, isAdmin, (items) => {
+          setBroadcastNotifications(items);
+          if (!notifInitRef.current) {
+            items.forEach((n) => seenNotifIdsRef.current.add(n.id));
+            notifInitRef.current = true;
+            return;
+          }
+          items.forEach((n) => {
+            if (!seenNotifIdsRef.current.has(n.id)) {
+              seenNotifIdsRef.current.add(n.id);
+              if (!isAdmin) {
+                triggerDeviceNotification(
+                  `RISK RAZOR · ${n.category}: ${n.title}`,
+                  n.body,
+                  `rr-notif-${n.id}`
+                );
+              }
+            }
+          });
+        })
+      );
+
+      unsubs.push(subscribeTraderProfiles(setTraderProfiles));
+      unsubs.push(subscribePublicMessages(setPublicMessages));
+      unsubs.push(subscribePublicTyping(setPublicTyping));
+      unsubs.push(subscribeFriendships(user.uid, setFriendships));
+      unsubs.push(subscribeInfoPermissions(user.uid, setInfoPermissions));
+      unsubs.push(subscribeStories(setStories));
+
+      if (isAdmin) {
+        unsubs.push(subscribeAllDirectoryUsers(setDirectoryUsers));
       }
-      items.forEach((n) => {
-        if (!seenNotifIdsRef.current.has(n.id)) {
-          seenNotifIdsRef.current.add(n.id);
-          if (!isAdmin) {
-            triggerDeviceNotification(
-              `RISK RAZOR · ${n.category}: ${n.title}`,
-              n.body,
-              `rr-notif-${n.id}`
-            );
-          }
-        }
-      });
-    });
+    };
 
-    const unsubAllDir = isAdmin ? subscribeAllDirectoryUsers(setDirectoryUsers) : () => {};
+    startListeners();
 
     return () => {
-      unsubProfile();
-      unsubAcc();
-      unsubTrades();
-      unsubTx();
-      unsubLogs();
-      unsubAiLogs();
-      unsubDirOwn();
-      unsubMsgs();
-      unsubNotifs();
-      unsubAllDir();
+      cancelled = true;
+      unsubs.forEach((fn) => fn());
     };
   }, [user, verificationTick, isAdmin]);
 
@@ -344,6 +400,51 @@ function MainApp() {
     [activeAccount, accountTrades, accountTransactions, consistencyThresholdOverride, profile?.consistencyThresholdPct]
   );
 
+  // Sync public-safe trader profile card & friend-gated traderInfo metrics
+  useEffect(() => {
+    if (!user || !user.emailVerified || !profileLoaded || !profile) return;
+    const bestPair = [...analytics.pips.byPair].sort((a, b) => b.netPnl - a.netPnl)[0]?.name;
+    const bestSession = [...analytics.sessionStats].sort((a, b) => b.netPnl - a.netPnl)[0]?.name;
+    const accTypes = Array.from(new Set(accounts.map((a) => a.accountType))).join(', ');
+
+    const timer = window.setTimeout(() => {
+      syncTraderProfileAndInfo({
+        uid: user.uid,
+        fullName: profile.fullName || 'Trader',
+        username: profile.username || 'trader',
+        photoDataUrl: profile.photoDataUrl,
+        bio: communityMetaOverride.bio,
+        tradingStyle: communityMetaOverride.tradingStyle,
+        favoritePairs: communityMetaOverride.favoritePairs,
+        totalTrades: analytics.totalTrades,
+        winRate: analytics.winRate,
+        netPnl: analytics.netProfit,
+        netPips: analytics.pips.netPips,
+        profitFactor: Number.isFinite(analytics.profitFactor) ? analytics.profitFactor : 0,
+        bestPair,
+        accountTypes: accTypes || undefined,
+        favoriteSession: bestSession,
+      });
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    user,
+    profileLoaded,
+    profile?.fullName,
+    profile?.username,
+    profile?.photoDataUrl,
+    communityMetaOverride.bio,
+    communityMetaOverride.tradingStyle,
+    communityMetaOverride.favoritePairs,
+    analytics.totalTrades,
+    analytics.winRate,
+    analytics.netProfit,
+    analytics.pips.netPips,
+    analytics.profitFactor,
+    accounts.length,
+  ]);
+
   const unreadAlertsCount = useMemo(() => {
     if (isAdmin) {
       return supportMessages.filter((m) => m.senderRole === 'USER' && !m.readByAdmin).length;
@@ -352,6 +453,17 @@ function MainApp() {
     const unviewedBroadcasts = Math.max(0, broadcastNotifications.length - lastViewedAlertCount);
     return unreadAdminReplies + unviewedBroadcasts;
   }, [isAdmin, supportMessages, broadcastNotifications.length, lastViewedAlertCount]);
+
+  const communityBadgeCount = useMemo(() => {
+    if (!user) return 0;
+    const pendingFriendReqs = friendships.filter(
+      (f) => f.status === 'PENDING' && f.recipientId === user.uid
+    ).length;
+    const pendingFasaxReqs = infoPermissions.filter(
+      (p) => p.ownerUid === user.uid && p.status === 'PENDING'
+    ).length;
+    return pendingFriendReqs + pendingFasaxReqs;
+  }, [user, friendships, infoPermissions]);
 
   if (!authReady) {
     return (
@@ -503,6 +615,7 @@ function MainApp() {
         onToggleTheme={toggleTheme}
         isAdmin={isAdmin}
         unreadAlertsCount={unreadAlertsCount}
+        communityBadgeCount={communityBadgeCount}
       >
         {resolvedPage === 'overview' && (
           <OverviewView
@@ -603,13 +716,40 @@ function MainApp() {
           />
         )}
 
-        {resolvedPage === 'ai-coach' && (
-          <SomaliAiCoachView
-            user={user}
-            account={activeAccount}
-            analytics={analytics}
-            trades={accountTrades}
-            logs={aiCoachLogs}
+        {resolvedPage === 'community' && (
+          <CommunityHubView
+            uid={user.uid}
+            isAdmin={isAdmin}
+            profile={profile}
+            traderProfiles={traderProfiles}
+            publicMessages={publicMessages}
+            publicTyping={publicTyping}
+            friendships={friendships}
+            infoPermissions={infoPermissions}
+            stories={stories}
+            onSaveCommunityBio={async (meta) => {
+              setCommunityMetaOverride(meta);
+              const bestPair = [...analytics.pips.byPair].sort((a, b) => b.netPnl - a.netPnl)[0]?.name;
+              const bestSession = [...analytics.sessionStats].sort((a, b) => b.netPnl - a.netPnl)[0]?.name;
+              const accTypes = Array.from(new Set(accounts.map((a) => a.accountType))).join(', ');
+              await syncTraderProfileAndInfo({
+                uid: user.uid,
+                fullName: profile?.fullName || 'Trader',
+                username: profile?.username || 'trader',
+                photoDataUrl: profile?.photoDataUrl,
+                bio: meta.bio,
+                tradingStyle: meta.tradingStyle,
+                favoritePairs: meta.favoritePairs,
+                totalTrades: analytics.totalTrades,
+                winRate: analytics.winRate,
+                netPnl: analytics.netProfit,
+                netPips: analytics.pips.netPips,
+                profitFactor: Number.isFinite(analytics.profitFactor) ? analytics.profitFactor : 0,
+                bestPair,
+                accountTypes: accTypes || undefined,
+                favoriteSession: bestSession,
+              });
+            }}
           />
         )}
 

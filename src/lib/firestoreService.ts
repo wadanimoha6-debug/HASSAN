@@ -16,18 +16,40 @@ import {
 import {
   AccountTransaction,
   ADMIN_EMAIL,
-  AiCoachLog,
   AuditLog,
   BroadcastNotification,
   DEFAULT_INSTRUMENT_SPECS,
+  FriendChatMessage,
+  FriendMemberState,
+  Friendship,
+  InfoAccessPermission,
+  InfoPermissionStatus,
+  ProfileVisibility,
+  PublicChatMessage,
+  PublicTypingStatus,
   SupportMessage,
   Trade,
+  TraderProfile,
+  TraderSharedInfo,
+  TraderStory,
   TradingAccount,
   UserDirectoryEntry,
   UserDirectoryStatus,
+  UsernameLookup,
+  UsernameSearchResult,
   UserProfile,
 } from '../types/trading.ts';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { auth, db, handleFirestoreError, OperationType } from './firebase.ts';
+
+export function normalizeUsernameKey(username: string): string {
+  const cleaned = String(username || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_\-]/g, '_')
+    .slice(0, 40);
+  return cleaned || 'trader';
+}
 
 export function makeId(prefix = 'rec'): string {
   const rand = Math.random().toString(36).slice(2, 9);
@@ -43,9 +65,9 @@ function clampStr(val: string | undefined | null, maxLen: number): string | unde
 function cleanObj<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) {
-      out[k] = v;
-    }
+    if (v === undefined || v === null) continue;
+    if (typeof v === 'number' && !Number.isFinite(v)) continue;
+    out[k] = v;
   }
   return out;
 }
@@ -109,6 +131,10 @@ export async function createOrUpdateProfile(
     twoFactorEnabled: Boolean(data.twoFactorEnabled),
     twoFactorSecret: data.twoFactorSecret ? clampStr(data.twoFactorSecret, 64) : undefined,
     onboardingCompleted: Boolean(data.onboardingCompleted),
+    profileVisibility: data.profileVisibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+    bio: data.bio !== undefined ? clampStr(data.bio, 300) : undefined,
+    tradingStyle: data.tradingStyle !== undefined ? clampStr(data.tradingStyle, 64) : undefined,
+    favoritePairs: data.favoritePairs !== undefined ? clampStr(data.favoritePairs, 120) : undefined,
   });
 
   try {
@@ -150,6 +176,12 @@ export async function patchProfile(
     ...(partial.twoFactorEnabled !== undefined ? { twoFactorEnabled: Boolean(partial.twoFactorEnabled) } : {}),
     ...(partial.twoFactorSecret !== undefined ? { twoFactorSecret: clampStr(partial.twoFactorSecret, 64) } : {}),
     ...(partial.onboardingCompleted !== undefined ? { onboardingCompleted: Boolean(partial.onboardingCompleted) } : {}),
+    ...(partial.profileVisibility !== undefined
+      ? { profileVisibility: partial.profileVisibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC' }
+      : {}),
+    ...(partial.bio !== undefined ? { bio: clampStr(partial.bio, 300) } : {}),
+    ...(partial.tradingStyle !== undefined ? { tradingStyle: clampStr(partial.tradingStyle, 64) } : {}),
+    ...(partial.favoritePairs !== undefined ? { favoritePairs: clampStr(partial.favoritePairs, 120) } : {}),
     updatedAt: serverTimestamp(),
   });
   try {
@@ -274,7 +306,7 @@ export async function adminSetUserStatus(
       cleanObj({
         status,
         kickMessage: kickMessage ? clampStr(kickMessage, 300) : '',
-        bannedBy: ADMIN_EMAIL,
+        bannedBy: (auth.currentUser?.email || ADMIN_EMAIL).toLowerCase(),
         updatedAt: serverTimestamp(),
       })
     );
@@ -383,7 +415,7 @@ export async function createBroadcastNotification(params: {
       body: clampStr(params.body, 1200) || '',
       category: params.category,
       targetUserId: clampStr(params.targetUserId, 128) || 'ALL',
-      createdByEmail: ADMIN_EMAIL,
+      createdByEmail: (auth.currentUser?.email || ADMIN_EMAIL).toLowerCase(),
       createdAt: serverTimestamp(),
     });
     return id;
@@ -402,46 +434,6 @@ export async function deleteBroadcastNotification(notifId: string): Promise<void
 }
 
 // ==========================================
-// Somali AI Coach Logs
-// ==========================================
-
-export function subscribeAiCoachLogs(uid: string, onData: (logs: AiCoachLog[]) => void): Unsubscribe {
-  const path = `users/${uid}/aiCoachLogs`;
-  const q = query(collection(db, 'users', uid, 'aiCoachLogs'), where('userId', '==', uid));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const rows = snap.docs.map((d) => d.data() as AiCoachLog);
-      rows.sort((a, b) => b.id.localeCompare(a.id));
-      onData(rows.slice(0, 30));
-    },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
-  );
-}
-
-export async function saveAiCoachLog(
-  uid: string,
-  mode: 'audit' | 'chat',
-  promptSummary: string,
-  reply: string
-): Promise<void> {
-  const id = makeId('ai');
-  const path = `users/${uid}/aiCoachLogs/${id}`;
-  try {
-    await setDoc(doc(db, 'users', uid, 'aiCoachLogs', id), {
-      id,
-      userId: uid,
-      mode,
-      promptSummary: clampStr(promptSummary, 600) || 'Coaching Audit',
-      reply: clampStr(reply, 6000) || '',
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
-}
-
-// ==========================================
 // Accounts, Trades, Transactions, Audit Logs
 // ==========================================
 
@@ -454,7 +446,7 @@ export function subscribeAccounts(
   return onSnapshot(
     q,
     (snap) => {
-      const rows = snap.docs.map((d) => d.data() as TradingAccount);
+      const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id } as TradingAccount));
       rows.sort((a, b) => a.name.localeCompare(b.name));
       onData(rows);
     },
@@ -600,23 +592,37 @@ function finiteOptNum(val: unknown): number | undefined {
 }
 
 function sanitizeTradeFields(input: Omit<Trade, 'id' | 'userId' | 'createdAt' | 'updatedAt'>): Record<string, unknown> {
-  const rawPair = (clampStr(input.pair, 24) || 'EURUSD').trim().toUpperCase();
-  const safePair = rawPair.length >= 2 ? rawPair : 'EURUSD';
+  const rawPair = (clampStr(input.pair, 32) || 'EURUSD').trim().toUpperCase();
+  const safePair = rawPair.length >= 1 ? rawPair : 'EURUSD';
 
-  const safePartialCloses = Array.isArray(input.partialCloses)
-    ? input.partialCloses.slice(0, 10).map((pc) => ({
-        id: clampStr(pc.id, 64) || makeId('pc'),
-        date: clampStr(pc.date, 10) || new Date().toISOString().slice(0, 10),
-        time: clampStr(pc.time, 8) || '00:00',
-        exitPrice: finiteNum(pc.exitPrice, 0),
-        lotSize: Math.max(0.001, finiteNum(pc.lotSize, 0.01)),
-        pnl: finiteNum(pc.pnl, 0),
-        pips: finiteNum(pc.pips, 0),
-      }))
-    : undefined;
+  const safePartialCloses =
+    Array.isArray(input.partialCloses) && input.partialCloses.length > 0
+      ? input.partialCloses.slice(0, 10).map((pc) => ({
+          id: clampStr(pc.id, 64) || makeId('pc'),
+          date: clampStr(pc.date, 16) || new Date().toISOString().slice(0, 10),
+          time: clampStr(pc.time, 16) || '00:00',
+          exitPrice: finiteNum(pc.exitPrice, 0),
+          lotSize: Math.max(0.001, finiteNum(pc.lotSize, 0.01)),
+          pnl: finiteNum(pc.pnl, 0),
+          pips: finiteNum(pc.pips, 0),
+        }))
+      : undefined;
+
+  const psychList = Array.isArray(input.psychologyTags)
+    ? input.psychologyTags.slice(0, 16).map((t) => String(t).slice(0, 40)).filter(Boolean)
+    : [];
+  const customTagList = Array.isArray(input.customTags)
+    ? input.customTags.slice(0, 20).map((t) => String(t).trim().slice(0, 40)).filter(Boolean)
+    : [];
+  const ictList = Array.isArray(input.ictTags)
+    ? input.ictTags.slice(0, 20).map((t) => String(t).slice(0, 48)).filter(Boolean)
+    : [];
+  const mtfList = Array.isArray(input.mtfAnalysis)
+    ? input.mtfAnalysis.slice(0, 10).map((t) => String(t).slice(0, 16)).filter(Boolean)
+    : [];
 
   return cleanObj({
-    accountId: input.accountId,
+    accountId: String(input.accountId || '').trim(),
     pair: safePair,
     direction: input.direction === 'SELL' ? 'SELL' : 'BUY',
     status: input.status === 'OPEN' ? 'OPEN' : 'CLOSED',
@@ -626,12 +632,12 @@ function sanitizeTradeFields(input: Omit<Trade, 'id' | 'userId' | 'createdAt' | 
     exitPrice: finiteOptNum(input.exitPrice),
     lotSize: Math.max(0.001, finiteNum(input.lotSize, 0.01)),
     positionSize: finiteOptNum(input.positionSize),
-    entryDate: clampStr(input.entryDate, 10) || new Date().toISOString().slice(0, 10),
-    entryTime: clampStr(input.entryTime, 8) || '09:00',
-    exitDate: input.exitDate ? clampStr(input.exitDate, 10) : undefined,
-    exitTime: input.exitTime ? clampStr(input.exitTime, 8) : undefined,
-    session: clampStr(input.session, 40) || 'London Session',
-    timeframe: clampStr(input.timeframe, 16) || '15M',
+    entryDate: clampStr(input.entryDate, 16) || new Date().toISOString().slice(0, 10),
+    entryTime: clampStr(input.entryTime, 16) || '09:00',
+    exitDate: input.exitDate ? clampStr(input.exitDate, 16) : undefined,
+    exitTime: input.exitTime ? clampStr(input.exitTime, 16) : undefined,
+    session: clampStr(input.session, 64) || 'London Session',
+    timeframe: clampStr(input.timeframe, 24) || '15M',
     durationMinutes: finiteOptNum(input.durationMinutes),
     riskPct: finiteOptNum(input.riskPct),
     riskAmount: finiteOptNum(input.riskAmount),
@@ -652,22 +658,14 @@ function sanitizeTradeFields(input: Omit<Trade, 'id' | 'userId' | 'createdAt' | 
     marketStructure: input.marketStructure ? clampStr(input.marketStructure, 64) : undefined,
     entryConfirmation: input.entryConfirmation ? clampStr(input.entryConfirmation, 120) : undefined,
     emotionalCondition: input.emotionalCondition ? clampStr(input.emotionalCondition, 64) : undefined,
-    psychologyTags: Array.isArray(input.psychologyTags)
-      ? input.psychologyTags.slice(0, 16).map((t) => String(t).slice(0, 40)).filter(Boolean)
-      : undefined,
+    psychologyTags: psychList.length > 0 ? psychList : undefined,
     tradingMistakes: input.tradingMistakes ? clampStr(input.tradingMistakes, 600) : undefined,
     lessonsLearned: input.lessonsLearned ? clampStr(input.lessonsLearned, 600) : undefined,
     notes: input.notes ? clampStr(input.notes, 2000) : undefined,
-    customTags: Array.isArray(input.customTags)
-      ? input.customTags.slice(0, 20).map((t) => String(t).trim().slice(0, 40)).filter(Boolean)
-      : undefined,
+    customTags: customTagList.length > 0 ? customTagList : undefined,
     customFields: sanitizeCustomFields(input.customFields),
-    ictTags: Array.isArray(input.ictTags)
-      ? input.ictTags.slice(0, 20).map((t) => String(t).slice(0, 48)).filter(Boolean)
-      : undefined,
-    mtfAnalysis: Array.isArray(input.mtfAnalysis)
-      ? input.mtfAnalysis.slice(0, 10).map((t) => String(t).slice(0, 16)).filter(Boolean)
-      : undefined,
+    ictTags: ictList.length > 0 ? ictList : undefined,
+    mtfAnalysis: mtfList.length > 0 ? mtfList : undefined,
     partialCloses: safePartialCloses,
     screenshotBefore: input.screenshotBefore ? clampStr(input.screenshotBefore, 120000) : undefined,
     screenshotEntry: input.screenshotEntry ? clampStr(input.screenshotEntry, 120000) : undefined,
@@ -681,6 +679,12 @@ export async function createTrade(
   uid: string,
   input: Omit<Trade, 'id' | 'userId' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error('Authentication session mismatch. Please sign in again.');
+  }
+  if (!input.accountId || !/^[a-zA-Z0-9_\-]+$/.test(input.accountId)) {
+    throw new Error('Select or create a valid trading account before saving a trade.');
+  }
   const id = makeId('trd');
   const path = `users/${uid}/trades/${id}`;
   try {
@@ -966,4 +970,753 @@ export async function createDemoWorkspaceForUser(uid: string, timezone = 'Americ
     notes: 'Demo challenge starting evaluation capital',
   });
   return accId;
+}
+
+// ==========================================
+// Community, Public Chat, Voice Notes, Friends, Streaks, Stories & Fasax
+// ==========================================
+
+function extractIdTs(id: string): number {
+  const parts = id.split('_');
+  const ts = Number(parts[1]);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function getTodayDateStr(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getYesterdayDateStr(): string {
+  return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+}
+
+export function getFriendPairId(uidA: string, uidB: string): string {
+  return [uidA, uidB].sort().join('__');
+}
+
+export async function syncTraderProfileAndInfo(params: {
+  uid: string;
+  fullName: string;
+  username: string;
+  visibility?: ProfileVisibility;
+  photoDataUrl?: string;
+  bio?: string;
+  tradingStyle?: string;
+  favoritePairs?: string;
+  totalTrades: number;
+  winRate: number;
+  netPnl: number;
+  netPips: number;
+  profitFactor: number;
+  bestPair?: string;
+  accountTypes?: string;
+  favoriteSession?: string;
+}): Promise<void> {
+  const profileRef = doc(db, 'traderProfiles', params.uid);
+  const infoRef = doc(db, 'traderInfo', params.uid);
+
+  const safeUsername = (clampStr(params.username, 40) || 'trader').replace(/[^a-zA-Z0-9_.\-]/g, '_');
+  const usernameKey = normalizeUsernameKey(safeUsername);
+  const visibility: ProfileVisibility = params.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC';
+
+  const safeProfileFields = cleanObj({
+    fullName: clampStr(params.fullName, 120) || 'Trader',
+    username: safeUsername,
+    usernameLower: usernameKey,
+    photoDataUrl: params.photoDataUrl ? clampStr(params.photoDataUrl, 120000) : undefined,
+    bio: params.bio !== undefined ? clampStr(params.bio, 300) : undefined,
+    tradingStyle: params.tradingStyle !== undefined ? clampStr(params.tradingStyle, 64) : undefined,
+    favoritePairs: params.favoritePairs !== undefined ? clampStr(params.favoritePairs, 120) : undefined,
+    visibility,
+  });
+
+  try {
+    const existingProf = await getDoc(profileRef);
+    if (!existingProf.exists()) {
+      await setDoc(profileRef, {
+        ...safeProfileFields,
+        uid: params.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(profileRef, {
+        ...safeProfileFields,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('TraderProfile sync notice:', err);
+  }
+
+  // Sync exact-match username lookup stub (/usernames/{usernameKey})
+  try {
+    const lookupRef = doc(db, 'usernames', usernameKey);
+    const existingLookup = await getDoc(lookupRef);
+    if (!existingLookup.exists()) {
+      await setDoc(lookupRef, {
+        uid: params.uid,
+        username: safeUsername,
+        usernameKey,
+        visibility,
+        updatedAt: serverTimestamp(),
+      });
+    } else if ((existingLookup.data() as UsernameLookup).uid === params.uid) {
+      await updateDoc(lookupRef, {
+        username: safeUsername,
+        visibility,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('UsernameLookup sync notice:', err);
+  }
+
+  const safeInfoFields = cleanObj({
+    totalTrades: Math.max(0, finiteNum(params.totalTrades, 0)),
+    winRate: finiteNum(params.winRate, 0),
+    netPnl: finiteNum(params.netPnl, 0),
+    netPips: finiteNum(params.netPips, 0),
+    profitFactor: finiteNum(params.profitFactor, 0),
+    bestPair: params.bestPair ? clampStr(params.bestPair, 32) : undefined,
+    accountTypes: params.accountTypes ? clampStr(params.accountTypes, 120) : undefined,
+    favoriteSession: params.favoriteSession ? clampStr(params.favoriteSession, 64) : undefined,
+    tradingBio: params.bio ? clampStr(params.bio, 400) : undefined,
+  });
+
+  try {
+    const existingInfo = await getDoc(infoRef);
+    if (!existingInfo.exists()) {
+      await setDoc(infoRef, {
+        ...safeInfoFields,
+        uid: params.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(infoRef, {
+        ...safeInfoFields,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('TraderInfo sync notice:', err);
+  }
+}
+
+export async function getTraderProfileByUid(targetUid: string): Promise<TraderProfile | null> {
+  try {
+    const snap = await getDoc(doc(db, 'traderProfiles', targetUid));
+    return snap.exists() ? (snap.data() as TraderProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getUsernameLookup(rawUsername: string): Promise<UsernameLookup | null> {
+  const key = normalizeUsernameKey(rawUsername);
+  if (!key) return null;
+  try {
+    const snap = await getDoc(doc(db, 'usernames', key));
+    return snap.exists() ? (snap.data() as UsernameLookup) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function searchTraderByUsername(
+  rawQuery: string,
+  myUid: string,
+  isAcceptedFriendFn: (targetUid: string) => boolean
+): Promise<UsernameSearchResult | null> {
+  const cleaned = String(rawQuery || '').trim().replace(/^@+/, '');
+  if (!cleaned) return null;
+  const lookup = await getUsernameLookup(cleaned);
+  if (!lookup) return null;
+
+  const canViewProfile =
+    lookup.uid === myUid ||
+    lookup.visibility === 'PUBLIC' ||
+    isAcceptedFriendFn(lookup.uid);
+
+  const profile = canViewProfile ? await getTraderProfileByUid(lookup.uid) : null;
+  return { lookup, profile, canViewProfile };
+}
+
+export async function fetchFriendProfiles(friendUids: string[]): Promise<Record<string, TraderProfile>> {
+  const map: Record<string, TraderProfile> = {};
+  await Promise.all(
+    friendUids.map(async (fUid) => {
+      const prof = await getTraderProfileByUid(fUid);
+      if (prof) map[fUid] = prof;
+    })
+  );
+  return map;
+}
+
+export async function getTraderSharedInfo(targetUid: string): Promise<TraderSharedInfo | null> {
+  try {
+    const snap = await getDoc(doc(db, 'traderInfo', targetUid));
+    return snap.exists() ? (snap.data() as TraderSharedInfo) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeInfoPermissions(
+  uid: string,
+  onData: (perms: InfoAccessPermission[]) => void
+): Unsubscribe {
+  const map = new Map<string, InfoAccessPermission>();
+  const emit = () => {
+    onData(Array.from(map.values()));
+  };
+
+  const qOwner = query(collection(db, 'infoPermissions'), where('ownerUid', '==', uid));
+  const qViewer = query(collection(db, 'infoPermissions'), where('viewerUid', '==', uid));
+
+  const u1 = onSnapshot(
+    qOwner,
+    (snap) => {
+      for (const [k, v] of map.entries()) {
+        if (v.ownerUid === uid && v.viewerUid !== uid) map.delete(k);
+      }
+      snap.docs.forEach((d) => map.set(d.id, d.data() as InfoAccessPermission));
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'infoPermissions')
+  );
+
+  const u2 = onSnapshot(
+    qViewer,
+    (snap) => {
+      for (const [k, v] of map.entries()) {
+        if (v.viewerUid === uid && v.ownerUid !== uid) map.delete(k);
+      }
+      snap.docs.forEach((d) => map.set(d.id, d.data() as InfoAccessPermission));
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'infoPermissions')
+  );
+
+  return () => {
+    u1();
+    u2();
+  };
+}
+
+export async function requestInfoAccess(params: {
+  friendshipId: string;
+  ownerUid: string;
+  ownerName?: string;
+  ownerUsername?: string;
+  viewerUid: string;
+  viewerName: string;
+  viewerUsername: string;
+  viewerPhoto?: string;
+}): Promise<void> {
+  const permId = `${params.ownerUid}__${params.viewerUid}`;
+  const path = `infoPermissions/${permId}`;
+  const ref = doc(db, 'infoPermissions', permId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const cur = snap.data() as InfoAccessPermission;
+      if (cur.status === 'DENIED') {
+        await updateDoc(
+          ref,
+          cleanObj({
+            status: 'PENDING',
+            viewerName: clampStr(params.viewerName, 120) || 'Trader',
+            viewerUsername: clampStr(params.viewerUsername, 40) || 'trader',
+            viewerPhoto: params.viewerPhoto ? clampStr(params.viewerPhoto, 120000) : undefined,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+      return;
+    }
+
+    await setDoc(
+      ref,
+      cleanObj({
+        id: permId,
+        friendshipId: params.friendshipId,
+        ownerUid: params.ownerUid,
+        viewerUid: params.viewerUid,
+        viewerName: clampStr(params.viewerName, 120) || 'Trader',
+        viewerUsername: clampStr(params.viewerUsername, 40) || 'trader',
+        viewerPhoto: params.viewerPhoto ? clampStr(params.viewerPhoto, 120000) : undefined,
+        ownerName: params.ownerName ? clampStr(params.ownerName, 120) : undefined,
+        ownerUsername: params.ownerUsername ? clampStr(params.ownerUsername, 40) : undefined,
+        status: 'PENDING' as InfoPermissionStatus,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function respondInfoAccess(
+  permId: string,
+  status: 'APPROVED' | 'DENIED',
+  ownerName: string,
+  ownerUsername: string
+): Promise<void> {
+  const path = `infoPermissions/${permId}`;
+  try {
+    await updateDoc(doc(db, 'infoPermissions', permId), {
+      status,
+      ownerName: clampStr(ownerName, 120) || 'Trader',
+      ownerUsername: clampStr(ownerUsername, 40) || 'trader',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribePublicMessages(onData: (messages: PublicChatMessage[]) => void): Unsubscribe {
+  const path = 'publicMessages';
+  const q = query(collection(db, 'publicMessages'), where('room', '==', 'GLOBAL'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs.map((d) => d.data() as PublicChatMessage);
+      rows.sort((a, b) => extractIdTs(a.id) - extractIdTs(b.id));
+      onData(rows);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function sendPublicMessage(params: {
+  userId: string;
+  userName: string;
+  username: string;
+  photoDataUrl?: string;
+  msgType: 'TEXT' | 'VOICE';
+  text?: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+}): Promise<void> {
+  const id = makeId('pub');
+  const path = `publicMessages/${id}`;
+  try {
+    await setDoc(
+      doc(db, 'publicMessages', id),
+      cleanObj({
+        id,
+        userId: params.userId,
+        userName: clampStr(params.userName, 120) || 'Trader',
+        username: clampStr(params.username, 40) || 'trader',
+        photoDataUrl: params.photoDataUrl ? clampStr(params.photoDataUrl, 120000) : undefined,
+        msgType: params.msgType,
+        text: params.text ? clampStr(params.text, 2000) : undefined,
+        audioDataUrl: params.audioDataUrl ? clampStr(params.audioDataUrl, 350000) : undefined,
+        audioDurationSec: finiteOptNum(params.audioDurationSec),
+        room: 'GLOBAL',
+        createdAt: serverTimestamp(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deletePublicMessage(messageId: string): Promise<void> {
+  const path = `publicMessages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'publicMessages', messageId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function subscribePublicTyping(onData: (rows: PublicTypingStatus[]) => void): Unsubscribe {
+  const path = 'publicTyping';
+  const q = query(collection(db, 'publicTyping'), where('room', '==', 'GLOBAL'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as PublicTypingStatus));
+    },
+    (err) => console.warn('Public typing listener notice:', path, err)
+  );
+}
+
+export async function setPublicTypingState(
+  uid: string,
+  fullName: string,
+  username: string,
+  isTyping: boolean
+): Promise<void> {
+  const ref = doc(db, 'publicTyping', uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid,
+        username: clampStr(username, 40) || 'trader',
+        fullName: clampStr(fullName, 120) || 'Trader',
+        room: 'GLOBAL',
+        isTyping,
+        updatedAtMs: Date.now(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        username: clampStr(username, 40) || 'trader',
+        fullName: clampStr(fullName, 120) || 'Trader',
+        isTyping,
+        updatedAtMs: Date.now(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-fatal typing indicator error
+  }
+}
+
+export function subscribeFriendships(uid: string, onData: (rows: Friendship[]) => void): Unsubscribe {
+  const path = 'friendships';
+  const q = query(collection(db, 'friendships'), where('users', 'array-contains', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs.map((d) => d.data() as Friendship);
+      rows.sort((a, b) => (b.streakCount || 0) - (a.streakCount || 0));
+      onData(rows);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function sendFriendRequest(params: {
+  requesterId: string;
+  requesterName: string;
+  requesterUsername: string;
+  requesterPhoto?: string;
+  recipientId: string;
+  recipientName: string;
+  recipientUsername: string;
+  recipientPhoto?: string;
+}): Promise<string> {
+  const users = [params.requesterId, params.recipientId].sort() as [string, string];
+  const pairId = users.join('__');
+  const path = `friendships/${pairId}`;
+  const ref = doc(db, 'friendships', pairId);
+
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const existing = snap.data() as Friendship;
+      if (existing.status === 'DECLINED' && existing.requesterId === params.requesterId) {
+        await updateDoc(
+          ref,
+          cleanObj({
+            status: 'PENDING',
+            requesterName: clampStr(params.requesterName, 120) || 'Trader',
+            requesterUsername: clampStr(params.requesterUsername, 40) || 'trader',
+            requesterPhoto: params.requesterPhoto ? clampStr(params.requesterPhoto, 120000) : undefined,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+      return pairId;
+    }
+
+    await setDoc(
+      ref,
+      cleanObj({
+        id: pairId,
+        users,
+        requesterId: params.requesterId,
+        recipientId: params.recipientId,
+        requesterName: clampStr(params.requesterName, 120) || 'Trader',
+        requesterUsername: clampStr(params.requesterUsername, 40) || 'trader',
+        requesterPhoto: params.requesterPhoto ? clampStr(params.requesterPhoto, 120000) : undefined,
+        recipientName: clampStr(params.recipientName, 120) || 'Trader',
+        recipientUsername: clampStr(params.recipientUsername, 40) || 'trader',
+        recipientPhoto: params.recipientPhoto ? clampStr(params.recipientPhoto, 120000) : undefined,
+        status: 'PENDING',
+        streakCount: 0,
+        lastStreakDate: '',
+        activeTodayUsers: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    return pairId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function respondFriendRequest(params: {
+  pairId: string;
+  status: 'ACCEPTED' | 'DECLINED';
+  recipientName: string;
+  recipientUsername: string;
+  recipientPhoto?: string;
+}): Promise<void> {
+  const path = `friendships/${params.pairId}`;
+  try {
+    await updateDoc(
+      doc(db, 'friendships', params.pairId),
+      cleanObj({
+        status: params.status,
+        recipientName: clampStr(params.recipientName, 120) || 'Trader',
+        recipientUsername: clampStr(params.recipientUsername, 40) || 'trader',
+        recipientPhoto: params.recipientPhoto ? clampStr(params.recipientPhoto, 120000) : undefined,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeFriendship(pairId: string): Promise<void> {
+  const path = `friendships/${pairId}`;
+  try {
+    await deleteDoc(doc(db, 'friendships', pairId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeFriendMessages(
+  pairId: string,
+  uid: string,
+  onData: (messages: FriendChatMessage[]) => void
+): Unsubscribe {
+  const path = `friendships/${pairId}/messages`;
+  const q = query(collection(db, 'friendships', pairId, 'messages'), where('participantIds', 'array-contains', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs.map((d) => d.data() as FriendChatMessage);
+      rows.sort((a, b) => extractIdTs(a.id) - extractIdTs(b.id));
+      onData(rows);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function sendFriendMessage(params: {
+  friendship: Friendship;
+  senderId: string;
+  senderName: string;
+  msgType: 'TEXT' | 'VOICE';
+  text?: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+}): Promise<void> {
+  const { friendship, senderId } = params;
+  const recipientId = friendship.users.find((u) => u !== senderId) || '';
+  if (!recipientId) return;
+
+  const id = makeId('dm');
+  const path = `friendships/${friendship.id}/messages/${id}`;
+
+  try {
+    await setDoc(
+      doc(db, 'friendships', friendship.id, 'messages', id),
+      cleanObj({
+        id,
+        pairId: friendship.id,
+        participantIds: friendship.users,
+        senderId,
+        recipientId,
+        senderName: clampStr(params.senderName, 120) || 'Trader',
+        msgType: params.msgType,
+        text: params.text ? clampStr(params.text, 2000) : undefined,
+        audioDataUrl: params.audioDataUrl ? clampStr(params.audioDataUrl, 350000) : undefined,
+        audioDurationSec: finiteOptNum(params.audioDurationSec),
+        readByRecipient: false,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // Update mutual daily chat streak
+    const today = getTodayDateStr();
+    const yesterday = getYesterdayDateStr();
+    const prevDate = friendship.lastStreakDate || '';
+    const prevActive = Array.isArray(friendship.activeTodayUsers) ? friendship.activeTodayUsers : [];
+    let nextStreak = friendship.streakCount || 0;
+    let nextActive: string[] = [senderId];
+
+    if (prevDate === today) {
+      nextActive = prevActive.includes(senderId) ? prevActive : [...prevActive, senderId].slice(0, 2);
+      if (!prevActive.includes(senderId) && nextActive.length === 2) {
+        nextStreak = nextStreak + 1;
+      }
+    } else if (prevDate === yesterday && prevActive.length === 2) {
+      // Streak from yesterday carried forward; waiting for friend's reply today to increment
+      nextActive = [senderId];
+    } else {
+      // Fresh streak start
+      nextStreak = 0;
+      nextActive = [senderId];
+    }
+
+    await updateDoc(doc(db, 'friendships', friendship.id), {
+      streakCount: nextStreak,
+      lastStreakDate: today,
+      activeTodayUsers: nextActive,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function markFriendMessageSeen(pairId: string, messageId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'friendships', pairId, 'messages', messageId), {
+      readByRecipient: true,
+      seenAtMs: Date.now(),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function subscribeFriendMemberStates(
+  pairId: string,
+  uid: string,
+  onData: (states: FriendMemberState[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'friendships', pairId, 'memberState'), where('participantIds', 'array-contains', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as FriendMemberState));
+    },
+    (err) => console.warn('Friend memberState listener notice:', err)
+  );
+}
+
+export async function setFriendMemberState(params: {
+  pairId: string;
+  uid: string;
+  participantIds: [string, string];
+  isTyping: boolean;
+  lastSeenAtMs?: number;
+}): Promise<void> {
+  const ref = doc(db, 'friendships', params.pairId, 'memberState', params.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(
+        ref,
+        cleanObj({
+          uid: params.uid,
+          pairId: params.pairId,
+          participantIds: params.participantIds,
+          isTyping: params.isTyping,
+          typingUpdatedAtMs: Date.now(),
+          lastSeenAtMs: params.lastSeenAtMs ?? Date.now(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } else {
+      await updateDoc(
+        ref,
+        cleanObj({
+          isTyping: params.isTyping,
+          typingUpdatedAtMs: Date.now(),
+          ...(params.lastSeenAtMs !== undefined ? { lastSeenAtMs: params.lastSeenAtMs } : {}),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function subscribeStories(onData: (stories: TraderStory[]) => void): Unsubscribe {
+  const path = 'stories';
+  const q = query(collection(db, 'stories'), where('visibility', '==', 'PUBLIC'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const now = Date.now();
+      const rows = snap.docs
+        .map((d) => d.data() as TraderStory)
+        .filter((s) => s.expiresAtMs > now);
+      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(rows);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, path)
+  );
+}
+
+export async function createStory(params: {
+  userId: string;
+  userName: string;
+  username: string;
+  userPhoto?: string;
+  mediaType: 'TEXT' | 'IMAGE' | 'VOICE';
+  caption?: string;
+  bgStyle?: string;
+  imageDataUrl?: string;
+  audioDataUrl?: string;
+  audioDurationSec?: number;
+  pairTag?: string;
+}): Promise<string> {
+  const id = makeId('str');
+  const path = `stories/${id}`;
+  const createdAtMs = Date.now();
+  const expiresAtMs = createdAtMs + 24 * 60 * 60 * 1000;
+  try {
+    await setDoc(
+      doc(db, 'stories', id),
+      cleanObj({
+        id,
+        userId: params.userId,
+        userName: clampStr(params.userName, 120) || 'Trader',
+        username: clampStr(params.username, 40) || 'trader',
+        userPhoto: params.userPhoto ? clampStr(params.userPhoto, 120000) : undefined,
+        mediaType: params.mediaType,
+        caption: params.caption ? clampStr(params.caption, 400) : undefined,
+        bgStyle: params.bgStyle ? clampStr(params.bgStyle, 64) : undefined,
+        imageDataUrl: params.imageDataUrl ? clampStr(params.imageDataUrl, 150000) : undefined,
+        audioDataUrl: params.audioDataUrl ? clampStr(params.audioDataUrl, 350000) : undefined,
+        audioDurationSec: finiteOptNum(params.audioDurationSec),
+        pairTag: params.pairTag ? clampStr(params.pairTag, 32) : undefined,
+        visibility: 'PUBLIC',
+        createdAtMs,
+        expiresAtMs,
+        viewerIds: [],
+        createdAt: serverTimestamp(),
+      })
+    );
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function markStoryViewed(story: TraderStory, viewerUid: string): Promise<void> {
+  if (story.viewerIds.includes(viewerUid) || story.viewerIds.length >= 500) return;
+  try {
+    await updateDoc(doc(db, 'stories', story.id), {
+      viewerIds: [...story.viewerIds, viewerUid],
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function deleteStory(storyId: string): Promise<void> {
+  const path = `stories/${storyId}`;
+  try {
+    await deleteDoc(doc(db, 'stories', storyId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
 }

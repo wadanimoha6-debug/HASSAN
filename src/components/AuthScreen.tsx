@@ -51,7 +51,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const mapAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
     if (code === 'auth/operation-not-allowed') {
-      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication -> Sign-in method -> Email/Password). Use Google Sign-In below for immediate access, or enable Email/Password in your Firebase project settings.';
+      return 'Email/Password sign-in weli lagama darin Firebase Console. Guji "Continue with Google" ee kore si aad isla markiiba u gasho, ama ka daar Email/Password Firebase Console (Authentication -> Sign-in method -> Email/Password).';
     }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
       return 'Invalid email address or password.';
@@ -164,6 +164,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       await reload(pendingVerificationUser);
       if (pendingVerificationUser.emailVerified) {
+        await pendingVerificationUser.getIdToken(true);
         onVerificationComplete();
       } else {
         setError('Email is not verified yet. Open the verification link in your inbox and try again.');
@@ -322,6 +323,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </p>
           </div>
 
+          {/* Primary Instant Google Sign-In */}
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={loading}
+              className="w-full py-3 px-4 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 rounded-lg text-sm font-semibold hover:opacity-90 transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50 shadow-sm"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.2-1.5 3.6-5.5 3.6-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.2 14.6 2.3 12 2.3 6.6 2.3 2.3 6.6 2.3 12s4.3 9.7 9.7 9.7c5.6 0 9.3-3.9 9.3-9.4 0-.6-.1-1.1-.2-1.6H12z" />
+              </svg>
+              Continue with Google (Instant Access)
+            </button>
+          </div>
+
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-slate-200 dark:border-white/10" />
+            </div>
+            <div className="relative flex justify-center text-xs">
+              <span className="px-3 bg-slate-50 dark:bg-[#090B0E] text-slate-500">Or use Email & Password</span>
+            </div>
+          </div>
+
           {/* Mode Tabs */}
           {mode !== 'forgot' && (
             <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-[#11141A] border border-slate-200 dark:border-white/10 rounded-lg">
@@ -351,8 +376,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           )}
 
           {error && (
-            <div className="p-3.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300 leading-relaxed">
-              {error}
+            <div className="p-3.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300 leading-relaxed space-y-2">
+              <p>{error}</p>
+              {error.includes('Firebase Console') && (
+                <a
+                  href="https://console.firebase.google.com/project/gen-lang-client-0017932815/authentication/providers"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block font-semibold underline text-sky-600 dark:text-sky-400"
+                >
+                  Open Firebase Authentication Providers →
+                </a>
+              )}
             </div>
           )}
           {info && (
@@ -548,27 +583,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </button>
             </form>
           )}
-
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200 dark:border-white/10" />
-            </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="px-3 bg-slate-50 dark:bg-[#090B0E] text-slate-500">Or continue securely with</span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={loading}
-            className="w-full py-2.5 px-4 bg-white dark:bg-[#11141A] border border-slate-300 dark:border-white/15 rounded-lg text-sm font-medium text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-[#171B23] transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.2-1.5 3.6-5.5 3.6-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.2 14.6 2.3 12 2.3 6.6 2.3 2.3 6.6 2.3 12s4.3 9.7 9.7 9.7c5.6 0 9.3-3.9 9.3-9.4 0-.6-.1-1.1-.2-1.6H12z" />
-            </svg>
-            Continue with Google
-          </button>
 
           <div className="flex items-center justify-center gap-2 text-xs text-slate-500 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />

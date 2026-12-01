@@ -3,6 +3,7 @@ import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, User }
 import { BellRing, Camera, Download, Moon, Plus, ShieldCheck, Sun, Trash2, Upload } from 'lucide-react';
 import {
   AuditLog,
+  ProfileVisibility,
   ThemeMode,
   TIMEZONE_OPTIONS,
   Trade,
@@ -54,6 +55,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [username, setUsername] = useState(profile?.username || '');
   const [timezone, setTimezone] = useState(profile?.timezone || 'America/New_York');
   const [photoDataUrl, setPhotoDataUrl] = useState(profile?.photoDataUrl || '');
+  const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>(
+    profile?.profileVisibility || 'PUBLIC'
+  );
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
@@ -93,9 +97,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         username: username.trim() || 'trader',
         timezone,
         photoDataUrl: photoDataUrl || undefined,
+        profileVisibility,
       });
       await writeAuditLog(user.uid, 'UPDATE_PROFILE', 'UserProfile', user.uid, 'Updated profile settings');
-      setProfileMsg('Profile & avatar saved.');
+      setProfileMsg('Profile & visibility saved.');
     } finally {
       setSavingProfile(false);
     }
@@ -264,6 +269,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </select>
             </div>
           </div>
+
+          <div className="space-y-1.5 pt-1">
+            <label className="text-xs text-slate-500 dark:text-slate-400 block">
+              Profile Privacy (Public vs Private)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setProfileVisibility('PUBLIC')}
+                className={`py-2 px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                  profileVisibility === 'PUBLIC'
+                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-50 dark:bg-[#090B0E] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Public (Photo & Bio Visible)
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileVisibility('PRIVATE')}
+                className={`py-2 px-3 rounded-lg border text-xs font-semibold transition-colors ${
+                  profileVisibility === 'PRIVATE'
+                    ? 'bg-amber-500/15 border-amber-500 text-amber-700 dark:text-amber-300'
+                    : 'bg-slate-50 dark:bg-[#090B0E] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Private (Friend Request Only)
+              </button>
+            </div>
+          </div>
+
           <button type="submit" disabled={savingProfile} className="px-4 py-2 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-semibold rounded-lg hover:opacity-90">
             {savingProfile ? 'Saving...' : 'Save Profile'}
           </button>
